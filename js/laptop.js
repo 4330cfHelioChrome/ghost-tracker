@@ -74,7 +74,7 @@ function drawStatic(g, s, bare) {
   if (!bare) for (const n of nodes) if (n.name) { const y = n.y + (n.ex ? (n.r === 0 ? px(25) : -px(16)) : -px(15)); g.font = `600 ${px(12)}px ${SANS}`; g.textAlign = 'center'; g.lineWidth = px(3.5); g.strokeStyle = 'rgba(4,10,16,.9)'; g.strokeText(n.name.toUpperCase(), n.x, y); g.fillStyle = '#d3d9de'; g.fillText(n.name.toUpperCase(), n.x, y) }
   // grid refs, compass, scale bar
   g.fillStyle = 'rgba(111,141,160,.7)'; g.font = `${px(11)}px ${MONO}`; g.textAlign = 'center';
-  for (let i = 0; i < 10; i++) g.fillText('ABCDEFGHIJ'[i], 50 + i * 100, px(12));
+  for (let i = 0; i < 10; i++) g.fillText('ABCDEFGHIJ'[i], 70 + i * 860 / 9, px(12));   // aligned with node columns
   g.textAlign = 'left'; for (let j = 0; j < 6; j++) g.fillText(String(j + 1), px(4), 64 + j * 100);
   const cx = W - px(28), cy = px(30); g.strokeStyle = 'rgba(211,217,222,.6)'; g.lineWidth = px(1.2); g.beginPath(); g.arc(cx, cy, px(14), 0, 7); g.stroke();
   g.fillStyle = UI.red; g.beginPath(); g.moveTo(cx, cy - px(12)); g.lineTo(cx + px(4), cy); g.lineTo(cx - px(4), cy); g.fill(); g.fillStyle = '#d3d9de'; g.font = `700 ${px(10)}px ${SANS}`; g.textAlign = 'center'; g.fillText('N', cx, cy - px(17));
@@ -214,7 +214,7 @@ export function createLaptop(onAction) {
       const y = 66 + i * 132, on = st.app === a.key, h = hov(0, y, 100, 120);
       if (on) { g.fillStyle = 'rgba(143,179,204,.1)'; g.fillRect(0, y, 100, 120); g.fillStyle = UI.cyan; g.fillRect(0, y, 4, 120) } else if (h) { g.fillStyle = 'rgba(143,179,204,.05)'; g.fillRect(0, y, 100, 120) }
       const col = on ? UI.cyan : h ? '#c2cad1' : UI.dim; glyph(a.key, 52, y + 44, col);
-      g.fillStyle = col; g.font = '700 15px ' + SANS; g.textAlign = 'center'; g.fillText(a.key === 'ops' && G ? G.P.counter.name.split(' ')[0] : a.name, 52, y + 92);
+      g.fillStyle = col; g.font = '700 15px ' + SANS; g.textAlign = 'center'; g.fillText(a.key === 'ops' && G ? ({ 'METRO SCAN': 'SCAN', 'FACE-ID SCAN': 'FACE-ID' }[G.P.counter.name] || G.P.counter.name.split(' ')[0]) : a.name, 52, y + 92);
       g.font = '12px ' + MONO; g.fillStyle = UI.dim; g.fillText('[' + a.hot + ']', 52, y + 110);
       let badge = 0; if (G && a.key === 'cctv') badge = G.feeds.length; if (G && a.key === 'intel') badge = Math.max(0, G.log.length - st.seenLog); if (G && a.key === 'ops') badge = G.charges;
       if (badge) { g.fillStyle = a.key === 'intel' ? UI.red : a.key === 'ops' ? UI.mag : UI.cyan; g.beginPath(); g.arc(80, y + 18, 11, 0, 7); g.fill(); g.fillStyle = '#0c0e11'; g.font = '700 14px ' + MONO; g.fillText(String(Math.min(badge, 9)), 80, y + 23) }
@@ -260,7 +260,7 @@ export function createLaptop(onAction) {
     g.clearRect(x, y, w, h);   // the shader paints the live 3D feed here
     st.feeds.push({ node: f.node, rect: [x, y, w, h] });
     g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(x, y, w, fs + 14);
-    g.fillStyle = '#e3e6e8'; g.font = `700 ${fs}px ${MONO}`; g.textAlign = 'left'; g.fillText(n.camId + '  ' + (n.name || district(n.x, n.y)).toUpperCase(), x + 10, y + fs + 4);
+    g.fillStyle = '#e3e6e8'; g.font = `700 ${fs}px ${MONO}`; g.textAlign = 'left'; g.fillText(n.camId + '  ' + place(n).toUpperCase(), x + 10, y + fs + 4);
     g.fillStyle = (G.now * 2 | 0) % 2 ? UI.red : 'rgba(207,111,111,.3)'; g.beginPath(); g.arc(x + w - (big ? 64 : 48), y + (fs + 14) / 2, big ? 6 : 4, 0, 7); g.fill();
     g.fillStyle = '#e3e6e8'; g.textAlign = 'right'; g.fillText('REC', x + w - 10, y + fs + 4);
     g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(x, y + h - fs - 12, w, fs + 12);
@@ -281,12 +281,17 @@ export function createLaptop(onAction) {
       const n = nodes[f.node], on = main === f, h = hov(AX + 10, y, lw - 20, 52);
       g.fillStyle = on ? 'rgba(143,179,204,.14)' : h ? 'rgba(143,179,204,.07)' : 'rgba(255,255,255,.02)'; g.fillRect(AX + 10, y, lw - 20, 52);
       if (on) { g.fillStyle = UI.cyan; g.fillRect(AX + 10, y, 3, 52) }
-      g.fillStyle = on ? UI.cyan : '#b3bcc4'; g.font = '700 18px ' + SANS; g.fillText(n.camId + '  ' + (n.name || district(n.x, n.y)).toUpperCase(), AX + 24, y + 22);
+      g.fillStyle = on ? UI.cyan : '#b3bcc4'; g.font = '700 18px ' + SANS; g.fillText(n.camId + '  ' + place(n).toUpperCase(), AX + 24, y + 22);
       g.fillStyle = 'rgba(255,255,255,.1)'; g.fillRect(AX + 24, y + 34, lw - 120, 5); g.fillStyle = UI.cyan; g.fillRect(AX + 24, y + 34, (lw - 120) * Math.max(0, (f.until - G.now) / FEED_TIME), 5);
       g.fillStyle = UI.dim; g.font = '14px ' + MONO; g.textAlign = 'right'; g.fillText(Math.ceil(f.until - G.now) + 's', AX + lw - 22, y + 40); g.textAlign = 'left';
       st.hits.push({ x: AX + 10, y, w: lw - 20, h: 52, act: () => { st.main = f.node } }); y += 58;
     }
     g.fillStyle = UI.dim; g.font = '14px ' + MONO; y = Math.max(y + 10, AY + AH - 120);
+    {   // who to look for on the feeds
+      const ty = y - (G.traceLock > G.now ? 64 : 34);
+      g.fillStyle = G.P.color; g.fillRect(AX + 14, ty - 14, 18, 18); g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = 1; g.strokeRect(AX + 14.5, ty - 13.5, 17, 17);
+      g.fillStyle = UI.dim; g.font = '700 13px ' + MONO; g.fillText('TARGET', AX + 42, ty - 2); g.fillStyle = '#d3d9de'; g.font = '15px ' + SANS; g.fillText(G.P.look + (G.P.disguise ? ' (may change in malls)' : ''), AX + 104, ty - 2);
+    }
     if (G.traceLock > G.now) { g.fillStyle = UI.red; g.font = '700 16px ' + MONO; g.fillText('CCTV LOCKED BY TRACE · ' + Math.ceil(G.traceLock - G.now) + 's', AX + 14, y - 30) }
     g.fillStyle = UI.dim; g.font = '14px ' + MONO;
     wrapText('Click a camera to hack it (15 bandwidth, 20s, +' + TRACE.hack + ' TRACE). Each extra open feed keeps TRACE rising; at 100 every feed is cut and he is tipped off. Use Traffic and Metro sensors and patrols to narrow the area first.', AX + 14, y, lw - 28, 19, AY + AH - 8);
@@ -396,8 +401,8 @@ export function createLaptop(onAction) {
     }
     const rx = AX + lw + 14, rw = AW - lw - 14; panel(rx, AY, rw, 210, 'LAST FIX');
     const lk = G.lastKnown;
-    g.fillStyle = lk ? UI.red : UI.dim; g.font = '700 30px ' + SANS; g.fillText(lk ? district(lk.x, lk.y) : 'NONE', rx + 16, AY + 70);
-    g.fillStyle = '#b3bcc4'; g.font = '15px ' + MONO; if (lk) { g.fillText('source: ' + { tag: 'your CCTV tag', police: 'patrol eyes', scan: 'scanner', spike: 'spike strip' }[lk.src], rx + 16, AY + 102); g.fillText(Math.floor(G.now - lk.t) + 's ago', rx + 16, AY + 126) }
+    g.fillStyle = lk ? UI.red : UI.dim; g.font = '700 30px ' + SANS; g.fillText(lk ? place(nodes[lk.node]).toUpperCase() : 'NONE', rx + 16, AY + 70);
+    g.fillStyle = '#b3bcc4'; g.font = '15px ' + MONO; if (lk) { g.fillText('source: ' + ({ tag: 'your CCTV tag', police: 'patrol eyes', scan: 'scanner', spike: 'spike strip', traffic: 'traffic sensor', metro: 'metro sensor' }[lk.src] || 'HQ'), rx + 16, AY + 102); g.fillText(Math.floor(G.now - lk.t) + 's ago', rx + 16, AY + 126) }
     g.fillText('Patrols drive to the last fix', rx + 16, AY + 170); g.fillText('unless you radio new orders.', rx + 16, AY + 192);
     panel(rx, AY + 224, rw, AH - 224, 'CITIZEN TIPS');
     y = AY + 270; if (!G.tips.length) { g.fillStyle = '#4a5a66'; g.fillText('No fresh tips.', rx + 16, y) }
@@ -413,9 +418,9 @@ export function createLaptop(onAction) {
     ({ map: appMap, cctv: appCctv, traffic: appTraffic, metro: appMetro, ops: appOps, intel: appIntel })[st.app](G);
     const l = G.log[0];
     if (l && G.now - l.t < 5 && st.app !== 'intel') {   // radio notification
-      const col = { w: UI.amber, b: UI.red, g: UI.green, c: UI.cyan }[l.cls] || UI.blue, nw = 520, nx = SW - 14 - nw, ny = AY + 8;
+      const col = { w: UI.amber, b: UI.red, g: UI.green, c: UI.cyan }[l.cls] || UI.blue, nw = 520, nx = SW - 14 - nw;
       g.font = '15px ' + MONO; const lines = []; let line = ''; for (const w of l.msg.split(' ')) { if (g.measureText(line + w).width > nw - 32 && line) { lines.push(line); line = '' } line += w + ' ' } lines.push(line);
-      const nh = 44 + Math.min(4, lines.length) * 20, a = Math.min(1, (5 - (G.now - l.t)) * 2);
+      const nh = 44 + Math.min(4, lines.length) * 20, ny = SH - nh - 14, a = Math.min(1, (5 - (G.now - l.t)) * 2);
       g.globalAlpha = a; g.fillStyle = 'rgba(4,10,16,.94)'; g.fillRect(nx, ny, nw, nh); g.fillStyle = col; g.fillRect(nx, ny, 4, nh); g.strokeStyle = col; g.lineWidth = 1; g.strokeRect(nx + .5, ny + .5, nw - 1, nh - 1);
       g.fillStyle = col; g.font = '700 17px ' + SANS; g.textAlign = 'left'; g.fillText('RADIO · ' + l.who, nx + 16, ny + 24);
       g.fillStyle = '#d3d9de'; g.font = '15px ' + MONO; lines.slice(0, 4).forEach((t, i) => g.fillText(t, nx + 16, ny + 46 + i * 20)); g.globalAlpha = 1;
