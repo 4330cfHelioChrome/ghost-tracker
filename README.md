@@ -19,15 +19,26 @@ A 3D browser manhunt prototype. You are the **Ghost**: an invisible operator in 
    - **Walkie-talkie** (R): arm it, then click a map node to send the nearest patrol there.
    - **Coffee** (C): +35 bandwidth per sip, 3 sips.
    - **Case file** (F): the suspect's mugshot, outfit color, escape pattern and counter tool.
-4. There is no time limit. The clock counts up and your **catch time** is the score; the fastest catch per suspect and difficulty is saved as your record. You lose only if he exits through a city gate.
+4. There is no time limit. The clock counts up and your **catch time** is the score; the fastest catch per suspect and difficulty is saved as your record.
+   - **Test build:** escaping through a city gate is switched off (`ESCAPE_ENABLED` in `js/sim.js`). The suspect roams the city toward places that suit his style, away from patrols and from where he was last seen, and runs when a patrol gets within about 140 m.
+
+### TRACE: why you cannot just watch every camera
+
+Hacking cameras is noisy. The **TRACE** meter in the top bar goes up by 22 for each new hack (8 to refresh a feed, 10 for a wrong tag). Each open feed past the first keeps it climbing, and it cools down by 2.5/s otherwise. A new feed also needs 2 seconds to connect. At 100, city security cuts every feed, CCTV is locked for 20 s, and the suspect is tipped off: he moves faster and avoids camera junctions for 18 s.
+
+So narrow the area first with the tools that make no trace:
+- **Traffic (3)**: lights forced red also work as sensors. If he crosses (on foot) or runs the red (by car) inside the zone, you get a fix.
+- **Metro (4)**: a closed station's staff report him if he comes near or turns back on the platform.
+- **Walkie-talkie**: patrols spot him within 45 m; send them where you expect him.
+- **Citizen tips** arrive when the trail is cold.
 
 ### Tools
 
 | App | Tool | Cost | Effect |
 |---|---|---|---|
-| CCTV | CCTV HACK | 15 | Opens a camera feed for 20s |
-| Traffic | TRAFFIC CTRL | 20 | Freezes lights: roads and highways slowed for 10s |
-| Metro | STATION LOCK | 30 | Closes a subway station for 18s |
+| CCTV | CCTV HACK | 15 | Opens a camera feed for 20s (+22 TRACE, 2s to connect) |
+| Traffic | TRAFFIC CTRL | 20 | Lights red for 10s: slows road traffic, sensors report him if he crosses |
+| Metro | STATION LOCK | 30 | Closes a station for 18s: staff report him if he comes near |
 | Ops | Counter tool | 35 | Suspect-specific, 2 charges |
 
 ### Suspects
@@ -113,6 +124,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **v5: TRACE and calmer UI.** Pedestrians and cars glide between streets instead of popping in and out of feeds. Gate escapes paused for testing; the suspect roams and flees patrols. New TRACE meter and 2 s camera connect time stop the watch-every-camera strategy, and traffic lights and station locks now report sightings. Laptop and menus use a muted, flat palette with no glow.
 - **v4: real streets, no time limit.** The clock counts up and the catch time is the score (best time saved per suspect and difficulty). The CCTV city was rebuilt for realism: a Blender street kit (sedans, SUVs, taxis, city buses, police cars, e-scooters, pedestrians with umbrellas and backpacks, street lamps, Korean-style traffic lights that change and turn red under TRAFFIC CTRL, utility poles with sagging wires, trees, bus stops, vending machines, trash bags, bollards, rooftop AC units, water tanks and antennas). Asphalt and paving textures, raised sidewalks with curbs, double yellow center lines, stop lines, zebra crossings, speed bumps, manholes and puddles. Buildings got six facade styles, lit shop fronts with English shop signs, vertical neon blade signs, rooftop LED billboards, wall-mounted AC units and parapets. Alleys are narrow with buildings close to the kerb, and the city edge is closed by an outer ring of buildings. Rain, headlight beams, shop light on the pavement, a light-polluted sky and wet reflections.
 - **v3: GHOST_OS apps.** The laptop no longer shows everything at once: City Map, CCTV, Traffic, Metro, Ops and Intel are separate apps (dock or keys 1-6). CCTV feeds are now real 3D renders of a low-poly city (lit windows, neon, street lamps, animated pedestrians and cars, police lightbars) with lens grading. The map was redrawn with river, parks, building footprints, road casings, labels, grid and scale bar. Radio messages appear as an in-OS notification. GitHub Actions workflow for checks and Pages deploy.
 - **GitHub Pages.** `.nojekyll` keeps files as-is.
