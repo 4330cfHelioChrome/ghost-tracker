@@ -5,12 +5,13 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { VILLAINS, DIFFS, createGame } from './sim.js';
-import { createLaptop, resetStatic, SW, SH } from './laptop.js';
+import { VILLAINS, DIFFS, createGame, nodes } from './sim.js';
+import { createCity } from './city3d.js';
+import { createLaptop, resetStatic, SW, SH, APPS } from './laptop.js';
 import { createCaseFile, createRadioLCD } from './props.js';
 
 const $ = id => document.getElementById(id);
-let G = null, sel = null, selV = 0, selD = 1, mode = 'room', radioMsg = { who: '', msg: '' };
+let G = null, city = null, selV = 0, selD = 1, mode = 'room', radioMsg = { who: '', msg: '' };
 
 /* ---------- renderer / scene ---------- */
 const stage = $('stage');
@@ -40,6 +41,37 @@ const laptop = createLaptop(onLaptopAction), caseFile = createCaseFile(), lcd = 
 const tex = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t };
 const laptopTex = tex(laptop.canvas), fileTex = tex(caseFile.canvas), lcdTex = tex(lcd.canvas);
 
+/* ---------- laptop screen: OS canvas + live CCTV renders composited in a shader ---------- */
+const feedRT = [[1280, 720], [480, 270], [480, 270], [480, 270]].map(([w, h]) => new THREE.WebGLRenderTarget(w, h, { samples: 4 }));
+const screenMat = new THREE.ShaderMaterial({
+  toneMapped: false,
+  uniforms: { ui: { value: laptopTex }, f0: { value: feedRT[0].texture }, f1: { value: feedRT[1].texture }, f2: { value: feedRT[2].texture }, f3: { value: feedRT[3].texture },
+    r0: { value: new THREE.Vector4(-1, -1, -1, -1) }, r1: { value: new THREE.Vector4(-1, -1, -1, -1) }, r2: { value: new THREE.Vector4(-1, -1, -1, -1) }, r3: { value: new THREE.Vector4(-1, -1, -1, -1) }, time: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D ui, f0, f1, f2, f3; uniform vec4 r0, r1, r2, r3; uniform float time; varying vec2 vUv;
+    float rnd(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    vec3 grade(sampler2D t, vec2 q){
+      vec2 c = q - .5; vec2 d = .5 + c * (1. + .07 * dot(c, c));                       // slight lens barrel
+      vec3 col = texture2D(t, vec2(d.x, 1. - d.y)).rgb;
+      col = col * 2.1; col = col / (1. + col * .45);                                     // soft tonemap
+      float l = dot(col, vec3(.3, .59, .11)); col = mix(col, vec3(l) * vec3(.86, 1.05, 1.), .22);
+      col *= .94 + .06 * sin(d.y * 1400. + time * 3.);                                       // scanlines
+      col += (rnd(d * vec2(1300., 730.) + fract(time)) - .5) * .018;                       // sensor noise
+      col *= mix(.45, 1., smoothstep(.85, .25, length(c)));                                // vignette
+      return max(col, 0.);
+    }
+    bool inside(vec4 r, out vec2 q){ q = (vUv - r.xy) / (r.zw - r.xy); return r.x >= 0. && q.x >= 0. && q.x <= 1. && q.y >= 0. && q.y <= 1.; }
+    void main(){
+      vec4 u = texture2D(ui, vUv); vec3 col = u.rgb; vec2 q;
+      if (inside(r0, q)) col = mix(grade(f0, q), u.rgb, u.a);
+      else if (inside(r1, q)) col = mix(grade(f1, q), u.rgb, u.a);
+      else if (inside(r2, q)) col = mix(grade(f2, q), u.rgb, u.a);
+      else if (inside(r3, q)) col = mix(grade(f3, q), u.rgb, u.a);
+      gl_FragColor = vec4(col, 1.);
+    }`
+});
+
 /* ---------- load the Blender object bundle ---------- */
 const O = {}; const interact = [];
 const hoverMats = new Map();
@@ -57,7 +89,8 @@ function onModel(gltf) {
       if (o.material.name === 'M_Glass') { o.material.transparent = true; o.material.depthWrite = false; o.castShadow = false }
     }
   });
-  O.LaptopScreen.material = new THREE.MeshBasicMaterial({ map: laptopTex, toneMapped: false });
+  O.LaptopScreen.material = screenMat;
+  city = createCity();
   O.CaseFilePaper.material = new THREE.MeshStandardMaterial({ map: fileTex, color: 0xa8a8a8, roughness: 1, emissive: 0xffffff, emissiveMap: fileTex, emissiveIntensity: .12 });
   O.RadioLCD.material = new THREE.MeshBasicMaterial({ map: lcdTex, toneMapped: false });
   O.RadioLED.material = O.RadioLED.material.clone();
@@ -101,7 +134,7 @@ function setView(name, instant) {
   mode = name; const T = targetFor(name);
   tw.fromP.copy(camera.position); tw.fromQ.copy(camera.quaternion); tw.toP.copy(T.p); tw.toQ.copy(T.q); tw.t = instant ? 1 : 0;
   if (instant) { camera.position.copy(T.p); camera.quaternion.copy(T.q) }
-  $('back').classList.toggle('hide', name === 'room'); $('hud').classList.toggle('hide', name !== 'room'); $('hint').classList.toggle('hide', name !== 'room' || !G);
+  $('back').classList.toggle('hide', name === 'room'); if (name === 'laptop') $('subs').classList.remove('on'); $('hud').classList.toggle('hide', name !== 'room'); $('hint').classList.toggle('hide', name !== 'room' || !G);
   bloom.strength = name === 'laptop' ? .15 : .5;
 }
 
@@ -130,7 +163,7 @@ function setRadio(on) {
   const s0 = r.position.clone(), q0 = r.quaternion.clone();
   animate(r, .35, k => { const e = k * k * (3 - 2 * k); r.position.lerpVectors(s0, on ? up : home, e); r.quaternion.slerpQuaternions(q0, on ? upQ : homeQ, e) });
   beep(on ? 880 : 440, .08);
-  if (on && mode !== 'laptop') setTimeout(() => G && G.radioArmed && setView('laptop'), 380);
+  if (on) { laptop.setApp('map'); if (mode !== 'laptop') setTimeout(() => G && G.radioArmed && setView('laptop'), 380) }
 }
 
 /* ---------- audio (radio squelch) ---------- */
@@ -142,6 +175,7 @@ function squelch() { try { actx = actx || new AudioContext(); const len = actx.s
 let toastT = 0, subT = 0, ledT = 0;
 function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 1500) }
 function say(who, msg, cls) {
+  if (mode === 'laptop') return;   // the laptop shows its own radio notification
   const s = $('subs'); s.innerHTML = '<b class="' + (cls || '') + '">' + who + '</b> ' + msg; s.classList.add('on');
   clearTimeout(subT); subT = setTimeout(() => s.classList.remove('on'), 5200);
 }
@@ -150,7 +184,7 @@ const hooks = {
   onRadio(who, msg, cls) { radioMsg = { who, msg }; ledT = performance.now() + 900; if (who !== 'YOU') squelch(); say(who, msg, cls) },
   onTag(ok) { beep(ok ? 1200 : 200, ok ? .12 : .25) },
   onEnd(r) {
-    sel = null; G.radioArmed = false;
+    G.radioArmed = false;
     let best = 0; try { const k = 'gt3d-best-' + G.P.id + '-' + selD; best = +localStorage.getItem(k) || 0; if (r.win && r.score > best) { best = r.score; localStorage.setItem(k, best) } } catch (e) {}
     setTimeout(() => {
       setView('room');
@@ -164,17 +198,21 @@ const hooks = {
 /* ---------- laptop actions ---------- */
 function onLaptopAction(a) {
   if (!G || !G.running) return;
-  if (a.type === 'tool') {
-    if (a.key === 'radio') return setRadio(!G.radioArmed);
-    if (a.key === 'counter' && !G.P.counter.node) { G.useTool('counter'); return }
-    sel = sel === a.key ? null : a.key; beep(660, .04); return;
+  const ok = r => { beep(r ? 990 : 220, r ? .05 : .15) };
+  switch (a.type) {
+    case 'app': beep(660, .03); break;
+    case 'hint': toast(a.msg); break;
+    case 'dispatch': G.useTool('dispatch', a.node); setRadio(false); break;
+    case 'cam': ok(G.useTool('cctv', a.node)); break;
+    case 'traffic': ok(G.useTool('traffic', a.node)); break;
+    case 'lock': ok(G.useTool('lock', a.node)); break;
+    case 'counter': ok(G.useTool('counter', a.node)); break;
+    case 'feedClick': {
+      const hit = city && city.pick(nodes[a.feed.node], a.fx, a.fy);
+      if (!hit) { toast('NOBODY THERE'); break }
+      G.tag(a.feed, hit); laptop.flash(a.feed.node, hit.kind === 'v', G.now); break;
+    }
   }
-  if (a.type === 'node') {
-    if (G.radioArmed) { G.useTool('dispatch', a.node); setRadio(false); return }
-    if (sel) { const ok = G.useTool(sel, a.node); if (ok) beep(990, .05); if (ok && (sel === 'counter' || sel === 'lock')) sel = null }
-    return;
-  }
-  if (a.type === 'tag') G.tag(a.feed, a.hit);
 }
 
 /* ---------- input ---------- */
@@ -205,15 +243,15 @@ renderer.domElement.addEventListener('click', ev => {
   const h = ray.intersectObjects(interact, true)[0], g = h && grpOf(h.object); if (!g) return;
   act(g.userData.act);
 });
-renderer.domElement.addEventListener('contextmenu', ev => { ev.preventDefault(); if (sel || (G && G.radioArmed)) { sel = null; if (G.radioArmed) setRadio(false) } else if (mode !== 'room') setView('room') });
+renderer.domElement.addEventListener('contextmenu', ev => { ev.preventDefault(); if (G && G.radioArmed) setRadio(false); else if (mode !== 'room') setView('room') });
 function act(a) { if (!G) return; if (a === 'laptop') setView('laptop'); if (a === 'coffee') sipCoffee(); if (a === 'radio') setRadio(!G.radioArmed); if (a === 'file') setView(mode === 'file' ? 'room' : 'file') }
 addEventListener('keydown', ev => {
   if (!G || !$('briefing').classList.contains('hide') || !$('end').classList.contains('hide')) return;
   const k = ev.key.toLowerCase();
-  if (k >= '1' && k <= '4') onLaptopAction({ type: 'tool', key: ['cctv', 'traffic', 'lock', 'counter'][+k - 1] });
+  if (k >= '1' && k <= '6') { laptop.setApp(APPS[+k - 1].key); if (mode !== 'laptop') setView('laptop') }
   else if (k === 'r') act('radio'); else if (k === 'c') act('coffee'); else if (k === 'f') act('file');
   else if (k === ' ' || k === 'l') { ev.preventDefault(); setView(mode === 'laptop' ? 'room' : 'laptop') }
-  else if (k === 'escape') { if (sel) sel = null; else if (G.radioArmed) setRadio(false); else setView('room') }
+  else if (k === 'escape') { if (G.radioArmed) setRadio(false); else setView('room') }
   else if (k === 'p') { G.paused = !G.paused; toast(G.paused ? 'PAUSED' : 'RESUMED') }
 });
 $('back').onclick = () => setView('room');
@@ -232,7 +270,7 @@ document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { selD = +b
 function start() {
   if (!O.LaptopScreen) return;
   $('briefing').classList.add('hide'); $('end').classList.add('hide');
-  G = createGame(selV, selD, hooks); sel = null;
+  G = createGame(selV, selD, hooks); laptop.reset();
   O.Coffee.position.y = O.coffeeY; O.Coffee.visible = true;
   for (const g of interact) { g.position.copy(g.userData.home); g.quaternion.copy(g.userData.homeQ) }
   caseFile.draw(G.P); fileTex.needsUpdate = true;
@@ -263,7 +301,18 @@ function loop() {
   for (let i = anims.length - 1; i >= 0; i--) { const a = anims[i]; a.t += dt; const k = Math.min(1, a.t / a.dur); a.fn(k); if (k >= 1) { anims.splice(i, 1); a.done && a.done() } }
   // hover glow on props
   for (const [m, grp] of hoverMats) { const on = hoverGrp && hoverGrp.name === grp; m.material.emissive && m.material.emissive.setHex(on ? 0x0a3a44 : 0x000000) }
-  if (O.LaptopScreen && (mode === 'laptop' || frame % 3 === 0)) { laptop.draw(G, sel); laptopTex.needsUpdate = true }
+  if (O.LaptopScreen && (mode === 'laptop' || frame % 3 === 0)) {
+    laptop.draw(G); laptopTex.needsUpdate = true;
+    const rects = G ? laptop.feedRects() : [];
+    if (rects.length && city) city.update(G, t);
+    for (let i = 0; i < 4; i++) {
+      const r = rects[i], u = screenMat.uniforms['r' + i].value;
+      if (!r) { u.set(-1, -1, -1, -1); continue }
+      u.set(r.rect[0] / SW, r.rect[1] / SH, (r.rect[0] + r.rect[2]) / SW, (r.rect[1] + r.rect[3]) / SH);
+      if (i === 0 || frame % 3 === i - 1) city.render(renderer, nodes[r.node], feedRT[i]);
+    }
+    screenMat.uniforms.time.value = t;
+  }
   if (O.RadioLCD && frame % 4 === 0) { lcd.draw(G && G.radioArmed, radioMsg.who, radioMsg.msg, t); lcdTex.needsUpdate = true }
   if (O.RadioLED) {
     const live = (G && G.radioArmed) || performance.now() < ledT, k = live ? (G && G.radioArmed ? 1 : .5 + .5 * Math.sin(t * 30)) : 0;
@@ -274,4 +323,4 @@ function loop() {
   composer.render(); requestAnimationFrame(loop);
 }
 loop();
-window.__gt = { get G() { return G }, start, setView, act, get mode() { return mode }, laptop, O, camera, setV: i => { selV = i } };
+window.__gt = { get G() { return G }, get city() { return city }, nodes, start, setView, act, get mode() { return mode }, laptop, O, camera, setV: i => { selV = i } };
