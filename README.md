@@ -7,24 +7,28 @@ A 3D browser manhunt prototype. You are the **Ghost**: an invisible operator in 
 ## How to play
 
 1. Pick a suspect and a difficulty, then press **START OPERATION**.
-2. Click the **laptop** (or press Space) to lean in. The laptop runs GHOST_OS:
-   - **City grid map**: shows police, cameras, stations and your last fix. It never shows the suspect.
-   - **CCTV feeds** (up to 4): hack a camera node and you see the street it watches.
-   - **Tagging**: find the person (or car) wearing the color from the case file and click them on a feed. Patrols then chase that fix. A wrong tag costs 8 bandwidth.
+2. Click the **laptop** (or press Space) to lean in. The laptop runs GHOST_OS. Each tool is its own app, opened from the left dock or with keys **1-6**:
+   - **City Map (1)**: full-screen city map with police, cameras, stations, tips and your last fix. It never shows the suspect.
+   - **CCTV (2)**: camera network minimap on the left. Click a camera to hack it. The live 3D feed fills the main view, with up to 3 more feeds as thumbnails (click one to swap it in).
+   - **Tagging**: find the person (or car) wearing the color from the case file and click them on the main feed. Patrols then chase that fix. A wrong tag costs 8 bandwidth.
+   - **Traffic (3)**: traffic map with live car density and signal heads. Click a junction to freeze its lights.
+   - **Metro (4)**: schematic of subway lines A and B with live trains. Click a station to lock it.
+   - **Ops (5)**: the suspect-specific counter tool.
+   - **Intel (6)**: full radio log, last fix and citizen tips.
 3. Use the props on the desk:
    - **Walkie-talkie** (R): arm it, then click a map node to send the nearest patrol there.
    - **Coffee** (C): +35 bandwidth per sip, 3 sips.
    - **Case file** (F): the suspect's mugshot, outfit color, escape pattern and counter tool.
 4. You win when a patrol reaches the suspect. You lose if he exits through a gate or time (3:00) runs out.
 
-### Tools (laptop, keys 1-4)
+### Tools
 
-| Key | Tool | Cost | Effect |
+| App | Tool | Cost | Effect |
 |---|---|---|---|
-| 1 | CCTV HACK | 15 | Opens a camera feed for 15s |
-| 2 | TRAFFIC CTRL | 20 | Freezes lights: roads and highways slowed for 10s |
-| 3 | STATION LOCK | 30 | Closes a subway station for 18s |
-| 4 | Counter tool | 35 | Suspect-specific, 2 charges |
+| CCTV | CCTV HACK | 15 | Opens a camera feed for 20s |
+| Traffic | TRAFFIC CTRL | 20 | Freezes lights: roads and highways slowed for 10s |
+| Metro | STATION LOCK | 30 | Closes a subway station for 18s |
+| Ops | Counter tool | 35 | Suspect-specific, 2 charges |
 
 ### Suspects
 
@@ -37,7 +41,7 @@ A 3D browser manhunt prototype. You are the **Ghost**: an invisible operator in 
 | Oh Taesik | Untraceable car, fast on highways | Spike Strip |
 | Park Changsu | Sewers and construction tunnels | Thermal Sat |
 
-Other controls: **Esc** / right-click to lean back or cancel, **P** to pause.
+Other controls: **1-6** open a laptop app, **Esc** / right-click to lean back or cancel, **P** to pause.
 
 ## Project structure
 
@@ -45,12 +49,15 @@ Other controls: **Esc** / right-click to lean back or cancel, **P** to pause.
 index.html                 page, HUD overlays, import map for three.js (CDN)
 js/main.js                 3D scene: loads the model, camera views, raycasting, coffee/radio/file interactions
 js/sim.js                  game simulation: city graph, suspect AI, police, pedestrians, tools
-js/laptop.js               GHOST_OS laptop UI drawn to a canvas used as the 3D screen texture, CCTV feed renderer
+js/laptop.js               GHOST_OS: multi-app laptop UI (map, CCTV, traffic, metro, ops, intel) drawn to the screen canvas
+js/city3d.js               low-poly 3D city rendered from each hacked camera (streets, crowds, cars, neon, police)
 js/props.js                canvas textures for the case file paper and the walkie-talkie LCD
 blender/build_bundle.py    generates every low-poly prop with Blender's Python API (bpy)
 assets/ghost_tracker_bundle.blend   the Blender object bundle (one collection per prop group)
 assets/room.glb            glTF export of the bundle
 assets/room.json           the same GLB as base64 inside JSON (what the web page loads)
+scripts/check.mjs          headless smoke test: runs every suspect/difficulty with all tools, validates room.json
+.github/workflows/pages.yml  CI: syntax + smoke test, then deploys to GitHub Pages
 ```
 
 ## Run locally
@@ -62,6 +69,19 @@ python3 -m http.server 8000
 ```
 
 Then open http://localhost:8000. three.js and the fonts load from CDNs, so an internet connection is needed.
+
+## Checks and deploy (GitHub Actions)
+
+`.github/workflows/pages.yml` runs on every push and pull request:
+
+1. **check**: `node --check` on every script, then `npm run check` (`scripts/check.mjs`, no dependencies needed).
+2. **deploy** (pushes to `main` only): copies `index.html`, `js/` and `assets/` (without the `.blend`) into `_site` and publishes it to GitHub Pages.
+
+For this to deploy, set **Settings > Pages > Build and deployment > Source** to **GitHub Actions**. Run the check locally with:
+
+```bash
+npm run check
+```
 
 ## Regenerate the 3D models
 
@@ -85,7 +105,8 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
-- **GitHub Pages.** Served from the `main` branch root; `.nojekyll` keeps files as-is.
+- **v3: GHOST_OS apps.** The laptop no longer shows everything at once: City Map, CCTV, Traffic, Metro, Ops and Intel are separate apps (dock or keys 1-6). CCTV feeds are now real 3D renders of a low-poly city (lit windows, neon, street lamps, animated pedestrians and cars, police lightbars) with lens grading. The map was redrawn with river, parks, building footprints, road casings, labels, grid and scale bar. Radio messages appear as an in-OS notification. GitHub Actions workflow for checks and Pages deploy.
+- **GitHub Pages.** `.nojekyll` keeps files as-is.
 
 - **v2: 3D safehouse.** Low-poly cafe corner built with bpy. Laptop OS rendered on the 3D screen. Suspect removed from the map: CCTV feeds with crowds and manual tagging. Walkie-talkie dispatch, coffee bandwidth refills, case file prop, radio chatter and citizen tips. Slower, longer chase (3:00).
 - **v1: 2D prototype.** Neon map with direct suspect visibility inside CCTV circles.
