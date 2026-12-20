@@ -329,4 +329,4 @@ function loop() {
   composer.render(); requestAnimationFrame(loop);
 }
 loop();
-window.__gt = { get G() { return G }, get city() { return city }, nodes, start, setView, act, get mode() { return mode }, laptop, O, camera, setV: i => { selV = i } };
+window.__gt = { get G() { return G }, get city() { return city }, renderer, nodes, start, setView, act, get mode() { return mode }, laptop, O, camera, setV: i => { selV = i } };
