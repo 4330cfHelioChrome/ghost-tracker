@@ -40,7 +40,7 @@ M = {
     'pstripe': mat('PoliceStripe', (0.05, 0.2, 0.75), 0.4),
     'pred': mat('PoliceRed', (1, 0.1, 0.15), 0.3, 0, (1, 0.1, 0.15), 6),
     'pblue': mat('PoliceBlue', (0.1, 0.35, 1), 0.3, 0, (0.1, 0.35, 1), 6),
-    'buswin': mat('BusWindow', (0.9, 0.85, 0.7), 0.2, 0, (1, 0.9, 0.72), 1.6),
+    'buswin': mat('BusWindow', (0.5, 0.45, 0.36), 0.2, 0, (1, 0.85, 0.62), 0.55),
     'busled': mat('BusLED', (1, 0.6, 0.1), 0.4, 0, (1, 0.55, 0.1), 5),
     'scoot': mat('ScooterGreen', (0.15, 0.85, 0.45), 0.5, 0, (0.05, 0.4, 0.15), 0.6),
     'steel': mat('Steel', (0.12, 0.13, 0.14), 0.5, 0.6),
@@ -88,6 +88,11 @@ M = {
     'railY': mat('RailYellow', (0.95, 0.75, 0.1), 0.5),
     'ir': mat('IRLed', (1, 0.1, 0.1), 0.3, 0, (1, 0.05, 0.05), 6),
     'cctvY': mat('CCTVSign', (1, 0.82, 0.1), 0.4, 0, (0.5, 0.4, 0.05), 0.8),
+    'wood': mat('BenchWood', (0.32, 0.2, 0.12), 0.8),
+    'hull': mat('HullWhite', (0.82, 0.84, 0.86), 0.35, 0.1),
+    'hullB': mat('HullBand', (0.08, 0.2, 0.45), 0.4),
+    'cabin': mat('CabinWindow', (1, 0.85, 0.6), 0.2, 0, (1, 0.8, 0.5), 3),
+    'bulb': mat('StringBulb', (1, 0.9, 0.6), 0.3, 0, (1, 0.85, 0.5), 8),
 }
 
 def coll(name):
@@ -383,6 +388,25 @@ pr.cyl('Lens', .1, .06, (0, -1.27, 6.18), M['glass'], seg=10, rot=(math.pi / 2 -
 pr.ico('IR', .05, (0, -1.2, 6.5), M['ir'], sub=1)
 pr.box('Sign', (.03, .55, .4), (.12, 0, 2.8), M['cctvY'])
 pr.box('Cabinet', (.3, .5, .7), (-.2, 0, 1.4), M['steelL'])
+
+pr = Prop('Bench')             # riverside bench, seat faces +X
+pr.box('Seat', (.45, 1.8, .06), (0, 0, .45), M['wood'])
+pr.box('Back', (.06, 1.8, .4), (-.22, 0, .7), M['wood'], rot=(0, -.15, 0))
+for y in (-.75, .75): pr.box('Leg', (.45, .06, .45), (0, y, .22), M['steel'])
+
+pr = Prop('CruiseBoat')        # Han River tour boat, bow toward -Y
+pr.prism('Hull', [(-12, .2), (10, .2), (12.5, 1.6), (-12.2, 1.8)], 5.0, 5.6, M['hull'], bevel=.1)
+pr.prism('Band', [(-12.1, 1.1), (12.2, 1.1), (12.3, 1.35), (-12.15, 1.35)], 5.66, 5.66, M['hullB'])
+pr.box('Deck1', (4.6, 15, 2.2), (0, -.5, 2.9), M['hull'])
+pr.box('Win1', (4.66, 13.6, .9), (0, -.5, 3.0), M['cabin'])
+pr.box('Deck2', (4.0, 8, 1.8), (0, .8, 4.9), M['hull'])
+pr.box('Win2', (4.06, 7, .7), (0, .8, 5.0), M['cabin'])
+pr.box('Bridge', (2.6, 2.4, 1.2), (0, -3.8, 4.6), M['glass'])
+for x in (-2.2, 2.2): pr.box('Rail', (.05, 15, .05), (x, -.5, 4.95), M['steelL'])
+for k in range(13):
+    pr.ico('Bulb', .1, (2.35, -7.5 + k * 1.2, 4.05), M['bulb'], sub=1); pr.ico('Bulb', .1, (-2.35, -7.5 + k * 1.2, 4.05), M['bulb'], sub=1)
+pr.cyl('Mast', .06, 2.5, (0, -1.5, 7.0), M['steelL'], seg=5)
+pr.ico('Top', .14, (0, -1.5, 8.3), M['red'], sub=1)
 
 # ---------------- save + export ----------------
 os.makedirs(OUT, exist_ok=True)
