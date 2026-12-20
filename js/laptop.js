@@ -2,7 +2,7 @@
 // One app at a time (City Map, CCTV, Traffic, Metro, Ops, Intel), switched from the dock on the left.
 // CCTV pictures are not drawn here: the canvas leaves those rectangles transparent and the
 // screen shader fills them with live renders of the 3D city (see feedRects()).
-import { W, H, nodes, edges, blocks, DISTRICTS, TIME_LIMIT, CAM, camBasis, nearestNode, district, place, riverY, FEED_TIME } from './sim.js';
+import { W, H, nodes, edges, blocks, DISTRICTS, CAM, camBasis, nearestNode, district, place, riverY, FEED_TIME } from './sim.js';
 
 export const SW = 1600, SH = 1000;
 export const UI = { cyan: '#00f0ff', mag: '#ff2bd6', red: '#ff3355', amber: '#ffb347', green: '#39ff88', blue: '#4da6ff', dim: '#6f8da0', txt: '#d6f4ff', bg: '#050a11', panel: '#08111b', panel2: '#0b1724', line: 'rgba(0,240,255,.22)' };
@@ -190,7 +190,8 @@ export function createLaptop(onAction) {
     g.fillStyle = UI.cyan; g.font = '700 16px ' + MONO; g.fillText(String(Math.floor(G.energy)).padStart(3, ' '), bx + 188, 37);
     g.fillStyle = UI.dim; g.font = '12px ' + MONO; g.fillText('COFFEE', bx + 236, 20);
     for (let i = 0; i < 3; i++) { g.strokeStyle = UI.amber; g.strokeRect(bx + 236 + i * 18, 26, 12, 12); if (i < G.coffee) { g.fillStyle = UI.amber; g.fillRect(bx + 238 + i * 18, 28, 8, 8) } }
-    const left = TIME_LIMIT - G.now; g.textAlign = 'right'; g.font = '700 30px ' + MONO; g.fillStyle = left < 25 && (G.now * 2 | 0) % 2 ? UI.red : UI.amber; g.fillText(fmt(left), SW - 18, 36);
+    g.textAlign = 'right'; g.font = '700 30px ' + MONO; g.fillStyle = UI.amber; g.fillText(fmt(G.now), SW - 18, 36);
+    g.font = '12px ' + MONO; g.fillStyle = UI.dim; g.fillText('ELAPSED', SW - 112, 36);
   }
   function glyph(key, x, y, col) {
     g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 2.5; g.lineJoin = 'round';
