@@ -2,7 +2,7 @@
 // The suspect is never exposed to the map: only CCTV feeds, police eyes and tips reveal him.
 
 export const W = 1000, H = 620, COLS = 10, ROWS = 6;
-const BASE = 4.5, CAR = 11, HWY = 22, SUB = 17, TUN = 11, POLICE = 12.5, POLICE_HWY = 22, CAP = 12;
+const BASE = 4.5, CAR = 11, HWY = 22, SUB = 17, TUN = 11, POLICE = 12.5, POLICE_HWY = 22, POLICE_ALLEY = 6.5, CAP = 12;   // patrol cars crawl in narrow alleys
 export const CAM = { near: 6, far: 130, spread: 0.8, back: 10 };
 export const riverY = x => 310 + 16 * Math.sin(x / 110) + 8 * Math.sin(x / 47);
 export const FEED_TIME = 20;
@@ -87,7 +87,10 @@ export function dijkstra(src, cost) {
 function firstStep(prev, src, dst) { let cur = dst, step = null; while (cur !== src) { const p = prev[cur]; if (!p) return null; step = { from: p.u, to: cur, e: p.e }; cur = p.u } return step }
 export function nearestNode(x, y, filter, maxD) { let b = null, bd = maxD || 1e9; nodes.forEach(n => { if (filter && !filter(n)) return; const d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; b = n } }); return b }
 export function district(x, y) { let b = '', bd = 1e9; DISTRICTS.forEach(d => { const k = Math.hypot(d[1] - x, d[2] - y); if (k < bd) { bd = k; b = d[0] } }); return b }
-export const place = n => n.name || district(n.x, n.y) + ' district';
+export const area = (x, y) => place(nearestNode(x, y));
+export const title = d => d[0] + d.slice(1).toLowerCase();
+export const grid = n => 'ABCDEFGHIJ'[n.c] + (n.r + 1);   // map grid ref, matches the MAP app labels
+export const place = n => n.name ? n.name + ' (' + grid(n) + ')' : title(district(n.x, n.y)) + ' ' + grid(n);
 
 /* camera geometry */
 export function camBasis(n) {
@@ -121,7 +124,8 @@ export const VILLAINS = [
     trait: 'Moves through sewers and construction tunnels.', mode: 'foot', tun: true, stars: 2,
     counter: { key: 'scan', name: 'THERMAL SAT', cost: 35, desc: 'Locate him underground 10s', node: false } }
 ];
-export const DIFFS = [{ n: 'ROOKIE', spd: .85, regen: 4.2 }, { n: 'OPERATOR', spd: 1, regen: 3.4 }, { n: 'GHOST', spd: 1.18, regen: 2.8 }];
+// spd: suspect speed, regen: bandwidth/s, pol: patrol speed, spot: metres at which a patrol recognises him
+export const DIFFS = [{ n: 'ROOKIE', spd: .85, regen: 4.2, pol: 1, spot: 40 }, { n: 'OPERATOR', spd: 1, regen: 3.4, pol: .92, spot: 34 }, { n: 'GHOST', spd: 1.18, regen: 2.8, pol: .85, spot: 28 }];
 export const TOOLS = [
   { key: 'cctv', name: 'CCTV HACK', cost: 15, desc: 'Open a camera feed 20s. Raises TRACE' },
   { key: 'traffic', name: 'TRAFFIC CTRL', cost: 20, desc: 'Lights red 10s: slows cars, sensors flag him if he crosses' },
@@ -134,10 +138,15 @@ export function createGame(vIndex, dIndex, hooks) {
   const P = VILLAINS[vIndex], D = DIFFS[dIndex];
   const sn = nid(P.start[0], P.start[1]);
   const G = { P, D, dIndex, now: 0, running: true, paused: false, energy: 100, log: [], zones: [], feeds: [], locks: {}, spikes: [],
-    charges: 2, coffee: 3, radioArmed: false, lastKnown: null, tips: [], tipT: 18, spotT: 0, result: null,
+    charges: 2, coffee: 3, radioArmed: false, later: [], stats: { hacks: 0, tags: 0, miss: 0, traces: 0, dispatch: 0, tools: 0 }, lastKnown: null, tips: [], tipT: 18, spotT: 0, result: null,
     trace: 0, traceLock: 0, traceWarn: false, lockSeen: {},
-    v: { mv: mover(sn), mounted: false, mountedUntil: 0, mountLock: 0, disguise: 0, scan: 0, stun: 0, wait: 0, goal: null, alert: 0, fleeing: false },
+    v: { mv: mover(startAt()), mounted: false, mountedUntil: 0, mountLock: 0, disguise: 0, scan: 0, stun: 0, wait: 0, goal: null, alert: 0, fleeing: false },
     police: [], npcs: [] };
+  function startAt() {   // one or two hops away from where he was reported, on streets he can use
+    let n = sn; const ok = e => P.mode === 'car' ? (e.type === 'road' || e.type === 'hwy') : (e.type === 'road' || e.type === 'alley');
+    for (let k = 1 + Math.floor(Math.random() * 2); k > 0; k--) { const o = adj[n].filter(a => ok(a.e) && !nodes[a.to].ex); if (o.length) n = o[Math.floor(Math.random() * o.length)].to }
+    return n;
+  }
   function mover(n) { return { from: n, to: n, e: null, t: 1, x: nodes[n].x, y: nodes[n].y } }
   const say = (who, msg, cls) => { G.log.unshift({ t: G.now, who, msg, cls: cls || '' }); if (G.log.length > 40) G.log.length = 40; hooks && hooks.onRadio && hooks.onRadio(who, msg, cls) };
   G.say = say;
@@ -154,9 +163,11 @@ export function createGame(vIndex, dIndex, hooks) {
       spd: car ? (e.type === 'hwy' ? 24 : 11) + Math.random() * 5 : 2.5 + Math.random() * 3.5, col: NPC_COLS[i % NPC_COLS.length], side: (Math.random() - .5) * (car ? 5 : 9), wait: 0 });
   }
   // free opening intel: the nearest camera already has him in view
-  const firstCam = nearestNode(nodes[sn].x, nodes[sn].y, n => n.cam && camSees(n, nodes[sn].x, nodes[sn].y)) || nearestNode(nodes[sn].x, nodes[sn].y, n => n.cam);
+  // the report is a minute old: he has already moved a block or two, so the free feed may or may not show him
+  const firstCam = nearestNode(nodes[sn].x, nodes[sn].y, n => n.cam);
   G.lastOpened = openFeed(firstCam, 25, true);
-  say('HQ', 'Operation open. ' + P.name + ' was last reported near ' + place(nodes[sn]) + '. ' + firstCam.camId + ' is already patched to your laptop.', 'w');
+  G.tips.push({ x: nodes[sn].x, y: nodes[sn].y, r: 140, t: 0 });
+  say('HQ', 'Operation open. ' + P.name + ' was reported near ' + place(nodes[sn]) + ' about a minute ago. ' + firstCam.camId + ' is already patched to your laptop.', 'w');
   say('HQ', 'Find him on a feed and click him to tag. Patrols follow your tags.', 'c');
 
   /* ---- suspect movement ---- */
@@ -219,6 +230,11 @@ export function createGame(vIndex, dIndex, hooks) {
     if (nd.ex && ESCAPE_ENABLED) return end(false, 'He slipped out through ' + nd.name + '.');
     if (P.mount && nd.sc && v.mountLock <= G.now && !v.mounted) { v.mounted = true; v.mountedUntil = G.now + 9; say('CITIZEN', 'Some guy just ripped a shared scooter off the rack at ' + place(nd) + '!', 'w') }
     if (P.disguise && nd.mall) { v.disguise = G.now + 12 }
+    // red-light sensors at junctions inside a TRAFFIC CTRL zone
+    if (nd.road && !G.disguised()) for (const z of G.zones) if (z.kind === 'traffic' && !z.sensed && Math.hypot(z.x - nd.x, z.y - nd.y) < z.r) {
+      z.sensed = true; setKnown(nd.x, nd.y, 'traffic');
+      say('TRAFFIC', (P.mode === 'car' ? 'Red-light camera: a ' + P.look.toLowerCase() + ' just ran the red' : 'Crossing sensor: someone matching "' + P.look.toLowerCase() + '" crossed against the red') + ' at ' + place(nd) + '.', 'b');
+    }
     const sp = G.spikes.find(s => s.node === n && s.until > G.now);
     if (sp) { v.stun = G.now + 4; G.spikes.splice(G.spikes.indexOf(sp), 1); say('P-UNIT', 'Spike strip hit at ' + place(nd) + '! Vehicle is crippled.', 'g'); setKnown(nd.x, nd.y, 'spike') }
     if (Math.random() < .2) v.wait = G.now + 1 + Math.random() * 2;   // stops to look around
@@ -239,7 +255,7 @@ export function createGame(vIndex, dIndex, hooks) {
   G.disguised = () => G.v.disguise > G.now && G.v.scan <= G.now;
 
   /* ---- police ---- */
-  const pBase = e => e.type === 'alley' || e.type === 'road' ? POLICE : e.type === 'hwy' ? POLICE_HWY : 0;
+  const pBase = e => (e.type === 'road' ? POLICE : e.type === 'alley' ? POLICE_ALLEY : e.type === 'hwy' ? POLICE_HWY : 0) * D.pol;
   const pCost = e => { const s = pBase(e); return s ? e.len / s : Infinity };
   function updPolice(dt) {
     for (const p of G.police) {
@@ -282,7 +298,7 @@ export function createGame(vIndex, dIndex, hooks) {
   function addTrace(x) {
     G.trace = Math.min(100, G.trace + x);
     if (G.trace < 100) return;
-    G.traceLock = G.now + TRACE.lock; G.feeds.length = 0; G.trace = 55; G.v.alert = G.now + 18;
+    G.stats.traces++; G.traceLock = G.now + TRACE.lock; G.feeds.length = 0; G.trace = 55; G.v.alert = G.now + 18;
     hooks.toast && hooks.toast('TRACED · CCTV LOCKED ' + TRACE.lock + 's');
     say('HQ', 'TRACE! City security caught the intrusion and cut every feed. CCTV is locked for ' + TRACE.lock + 's, and he may have been tipped off.', 'b');
   }
@@ -293,11 +309,13 @@ export function createGame(vIndex, dIndex, hooks) {
   G.tag = (f, hit) => {
     if (!G.running || f.ready > G.now) return;
     if (hit && hit.kind === 'v') {
-      const v = G.v.mv; setKnown(v.x, v.y, 'tag');
+      G.stats.tags++; const v = G.v.mv; setKnown(v.x, v.y, 'tag');
+      if (G.lastTag && G.lastTag.f === f && G.now - G.lastTag.t < 8) { G.lastTag.t = G.now; hooks && hooks.onTag && hooks.onTag(true); return }   // fix refreshed quietly
+      G.lastTag = { f, t: G.now };
       say('HQ', 'Tag confirmed on ' + nodes[f.node].camId + '. Patrols are moving to ' + place(nodes[G.lastKnown.node]) + '.', 'b');
       hooks && hooks.onTag && hooks.onTag(true);
     } else {
-      G.energy = Math.max(0, G.energy - 8); addTrace(TRACE.miss);
+      G.stats.miss++; G.energy = Math.max(0, G.energy - 8); addTrace(TRACE.miss);
       say('HQ', 'Negative, that is a civilian. Facial match failed. Do not waste our bandwidth.', 'w');
       hooks && hooks.onTag && hooks.onTag(false);
     }
@@ -317,7 +335,7 @@ export function createGame(vIndex, dIndex, hooks) {
       if (C.key === 'lock') { G.v.mountLock = G.now + 25; G.v.mounted = false; say('HQ', 'Every shared scooter in the city is now locked for 25s.', 'c') }
       if (C.key === 'scan') {
         G.v.scan = G.now + 10;
-        if (G.underground() || G.v.disguise > G.now) { const v = G.v.mv; setKnown(v.x, v.y, 'scan'); say('HQ', C.name + ' hit: subject located near ' + district(v.x, v.y) + '. Updating patrols.', 'b') }
+        if (G.underground() || G.v.disguise > G.now) { const v = G.v.mv; setKnown(v.x, v.y, 'scan'); say('HQ', C.name + ' hit: subject located near ' + area(v.x, v.y) + '. Updating patrols.', 'b') }
         else say('HQ', C.name + ' running for 10s. Subject is above ground with his normal look: check the feeds.', 'c');
       }
       if (C.key === 'spike') { G.spikes.push({ node: node.id, until: G.now + 30 }); say('P-UNIT', 'Spike strip laid at ' + place(node) + '.', 'c') }
@@ -326,7 +344,7 @@ export function createGame(vIndex, dIndex, hooks) {
     if (key === 'dispatch') {
       let best = null, bd = 1e9; G.police.forEach(p => { const d = Math.hypot(p.mv.x - node.x, p.mv.y - node.y) + (p.order != null ? 150 : 0); if (d < bd) { bd = d; best = p } });
       best.order = node.id; best.wait = 0; say('YOU', 'P' + best.id + ', move to ' + place(node) + '. Over.', 'c');
-      setTimeout(() => G.running && say('P' + best.id, 'Copy. Rolling to ' + place(node) + '.', ''), 900);
+      G.stats.dispatch++; const pid = best.id; G.later.push({ t: G.now + 1.2, f: () => say('P' + pid, 'Copy. Rolling to ' + place(node) + '.', '') });   // game time, not wall clock
       return true;
     }
     if (!node) return false;
@@ -335,7 +353,7 @@ export function createGame(vIndex, dIndex, hooks) {
       if (!n) { hooks.toast('NO CAMERA THERE'); return false }
       if (G.now < G.traceLock) { hooks.toast('CCTV LOCKED · TRACE ' + Math.ceil(G.traceLock - G.now) + 's'); return false }
       const again = G.feeds.some(f => f.node === n.id);
-      if (!spend(15)) return false; const f = openFeed(n, FEED_TIME); G.lastOpened = f; addTrace(again ? TRACE.refresh : TRACE.hack); return true;
+      if (!spend(15)) return false; const f = openFeed(n, FEED_TIME); G.lastOpened = f; G.stats.hacks++; addTrace(again ? TRACE.refresh : TRACE.hack); return true;
     }
     if (key === 'traffic') { if (!spend(20)) return false; G.zones.push({ kind: 'traffic', x: node.x, y: node.y, r: 95, until: G.now + 10 }); say('TRAFFIC', 'All lights around ' + place(node) + ' forced red for 10s.', 'c'); return true }
     if (key === 'lock') { if (!node.st) { hooks.toast('STATIONS ONLY'); return false } if (!spend(30)) return false; G.locks[node.id] = G.now + 18; G.lockSeen[node.id] = false; say('METRO', place(node) + ' station closed. Shutters down for 18s.', 'c'); return true }
@@ -352,12 +370,13 @@ export function createGame(vIndex, dIndex, hooks) {
   G.step = (dt) => {
     if (!G.running || G.paused) return;
     G.now += dt; G.energy = Math.min(100, G.energy + D.regen * dt);
+    for (let i = G.later.length - 1; i >= 0; i--) if (G.later[i].t <= G.now) G.later.splice(i, 1)[0].f();
     updVillain(dt); if (!G.running) return;
     updPolice(dt); updNpcs(dt);
     const v = G.v.mv, under = G.underground();
     // police eyes
     if (!under && G.now > G.spotT) {
-      for (const p of G.police) { if (Math.hypot(p.mv.x - v.x, p.mv.y - v.y) < 45 && !G.disguised()) { setKnown(v.x, v.y, 'police'); say('P' + p.id, 'Visual on the suspect! Heading ' + district(v.x, v.y) + '. In pursuit!', 'b'); G.spotT = G.now + 4; break } }
+      for (const p of G.police) { if (Math.hypot(p.mv.x - v.x, p.mv.y - v.y) < D.spot && !G.disguised()) { setKnown(v.x, v.y, 'police'); say('P' + p.id, 'Visual on the suspect near ' + area(v.x, v.y) + '. In pursuit!', 'b'); G.spotT = G.now + 4; break } }
     }
     // citizen tips when the trail is cold
     G.tipT -= dt;
@@ -367,7 +386,7 @@ export function createGame(vIndex, dIndex, hooks) {
       if (cold && !under) {
         const ang = Math.random() * 6.28, off = 40 + Math.random() * 50, tx = v.x + Math.cos(ang) * off, ty = v.y + Math.sin(ang) * off;
         G.tips.push({ x: tx, y: ty, r: 110, t: G.now });
-        say('CITIZEN', 'I think I saw the guy from the news... ' + (G.disguised() ? 'someone acting nervous' : P.look.toLowerCase()) + ', around ' + district(tx, ty) + '.', 'w');
+        say('CITIZEN', 'I think I saw the guy from the news... ' + (G.disguised() ? 'someone acting nervous' : P.look.toLowerCase()) + ', somewhere around ' + title(district(tx, ty)) + '.', 'w');
       }
     }
     G.tips = G.tips.filter(t => G.now - t.t < 25);
@@ -378,10 +397,6 @@ export function createGame(vIndex, dIndex, hooks) {
     // sensors: frozen junctions and closed stations report him without any camera
     if (!under && !G.disguised()) {
       const e = G.v.mv.e;
-      for (const z of G.zones) if (z.kind === 'traffic' && !z.sensed && e && (e.type === 'road' || e.type === 'hwy') && Math.hypot(z.x - v.x, z.y - v.y) < z.r) {
-        z.sensed = true; setKnown(v.x, v.y, 'traffic');
-        say('TRAFFIC', (P.mode === 'car' ? 'Red-light camera: a ' + P.look.toLowerCase() + ' just ran the red' : 'Crossing sensor: someone in a ' + P.look.toLowerCase() + ' crossed against the red') + ' near ' + place(nodes[G.lastKnown.node]) + '.', 'b');
-      }
       for (const id in G.locks) {
         const n = nodes[id]; if (G.locks[id] <= G.now || G.lockSeen[id] || Math.hypot(n.x - v.x, n.y - v.y) > 40) continue;
         G.lockSeen[id] = true; setKnown(v.x, v.y, 'metro'); say('METRO', 'Station staff at ' + place(n) + ': a man in a ' + P.look.toLowerCase() + ' turned away from the shutters.', 'b');
@@ -389,7 +404,7 @@ export function createGame(vIndex, dIndex, hooks) {
     }
     G.zones = G.zones.filter(z => z.until > G.now); G.spikes = G.spikes.filter(s => s.until > G.now);
     G.feeds = G.feeds.filter(f => f.until > G.now);
-    if (!under) for (const p of G.police) if (Math.hypot(p.mv.x - v.x, p.mv.y - v.y) < CAP) return end(true, 'Patrol P' + p.id + ' made the arrest near ' + district(v.x, v.y) + '.');
+    if (!under) for (const p of G.police) if (Math.hypot(p.mv.x - v.x, p.mv.y - v.y) < CAP) return end(true, 'Patrol P' + p.id + ' made the arrest near ' + area(v.x, v.y) + '.');
   };
   return G;
 }
