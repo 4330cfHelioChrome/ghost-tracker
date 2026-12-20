@@ -73,6 +73,21 @@ M = {
     'tank': mat('WaterTank', (0.15, 0.32, 0.5), 0.5),
     'red': mat('AntennaLight', (1, 0.1, 0.1), 0.3, 0, (1, 0.05, 0.05), 8),
     'manhole': mat('Manhole', (0.09, 0.09, 0.095), 0.5, 0.7),
+    'plate': mat('Plate', (0.85, 0.87, 0.85), 0.4, 0, (0.35, 0.36, 0.35), 0.8),
+    'tarp': mat('TarpGlow', (1, 0.42, 0.12), 0.8, 0, (1, 0.38, 0.1), 1.4),
+    'tarpD': mat('TarpDark', (0.55, 0.2, 0.06), 0.85),
+    'well': mat('StairWell', (0.01, 0.01, 0.012), 1.0),
+    'stepL': mat('StepEdge', (0.6, 0.6, 0.58), 0.5, 0, (0.25, 0.25, 0.24), 1.0),
+    'granite': mat('Granite', (0.28, 0.27, 0.26), 0.6),
+    'metro': mat('MetroSign', (0.95, 0.95, 1), 0.3, 0, (0.85, 0.88, 1), 3.5),
+    'metroL': mat('MetroLine', (0.55, 0.35, 0.85), 0.3, 0, (0.5, 0.3, 0.9), 3.5),
+    'signL': mat('SignLit', (0.35, 0.3, 0.26), 0.5, 0, (0.9, 0.55, 0.3), 0.6),
+    'table': mat('Table_Tint', WHITE, 0.5),
+    'box': mat('DeliveryBox', (0.88, 0.88, 0.86), 0.5),
+    'rail': mat('RailWhite', (0.8, 0.82, 0.8), 0.5, 0.3),
+    'railY': mat('RailYellow', (0.95, 0.75, 0.1), 0.5),
+    'ir': mat('IRLed', (1, 0.1, 0.1), 0.3, 0, (1, 0.05, 0.05), 6),
+    'cctvY': mat('CCTVSign', (1, 0.82, 0.1), 0.4, 0, (0.5, 0.4, 0.05), 0.8),
 }
 
 def coll(name):
@@ -145,6 +160,7 @@ def sedan_body(p, paint):
         p.box('Tail', (.46, .06, .12), (s * .6, 2.33, .76), M['tail'])
         p.box('Mirror', (.18, .1, .1), (s * .95, -.82, 1.0), M['trim'])
         p.wheel(s * .8, -1.42, .33, .24); p.wheel(s * .8, 1.42, .33, .24)
+    p.box('Plate', (.52, .03, .11), (0, -2.4, .42), M['plate']); p.box('Plate', (.52, .03, .11), (0, 2.42, .6), M['plate'])
 
 pr = Prop('Car_Sedan'); sedan_body(pr, M['paint'])
 
@@ -167,6 +183,7 @@ for s in (-1, 1):
     pr.box('Rail', (.05, 1.8, .05), (s * .62, .9, 1.85), M['trim'])
     pr.wheel(s * .82, -1.45, .38, .26); pr.wheel(s * .82, 1.45, .38, .26)
 pr.box('Bumper', (1.9, .2, .25), (0, -2.38, .48), M['trim']); pr.box('Bumper', (1.9, .2, .25), (0, 2.4, .48), M['trim'])
+pr.box('Plate', (.52, .03, .11), (0, -2.5, .5), M['plate']); pr.box('Plate', (.52, .03, .11), (0, 2.52, .7), M['plate'])
 
 pr = Prop('Bus')
 pr.prism('Body', [(-5.6, .35), (5.6, .35), (5.62, 3.0), (-5.45, 3.05), (-5.62, 2.5)], 2.5, 2.42, M['paint'], bevel=.06)
@@ -174,7 +191,15 @@ pr.prism('Windows', [(-4.6, 1.35), (5.3, 1.35), (5.3, 2.55), (-4.6, 2.55)], 2.53
 pr.prism('Windshield', [(-5.64, 1.0), (-5.5, 1.0), (-5.47, 2.55), (-5.61, 2.45)], 2.3, 2.3, M['glass'])
 pr.box('Dest', (1.6, .06, .26), (0, -5.6, 2.75), M['busled'])
 pr.box('Skirt', (2.52, 11.1, .25), (0, 0, .42), M['trim'])
+for y in [-3.4 + k * 1.45 for k in range(7)]: pr.box('Pillar', (2.57, .14, 1.22), (0, y, 1.95), M['trim'])   # window pillars
+for y in (-4.75, .35): pr.box('Door', (.05, 1.1, 2.2), (-1.26, y, 1.45), M['glass'])   # doors on the kerb side
+pr.box('RearWin', (2.0, .05, .85), (0, 5.62, 2.25), M['buswin'])
+pr.box('RearNo', (.7, .05, .22), (0, 5.63, 2.85), M['busled'])
+pr.box('RearAd', (2.1, .04, .7), (0, 5.62, 1.15), M['ad'])
+pr.box('RoofPod', (1.7, 2.6, .32), (0, .8, 3.2), M['acbody'])
+pr.box('Plate', (.52, .03, .11), (0, 5.64, .55), M['plate'])
 for s in (-1, 1):
+    pr.box('MirrorArm', (.5, .05, .05), (s * 1.45, -5.4, 2.4), M['trim']); pr.box('Mirror', (.06, .2, .4), (s * 1.7, -5.4, 2.2), M['trim'])
     pr.box('Head', (.36, .06, .16), (s * .9, -5.63, .75), M['head'])
     pr.box('Tail', (.2, .06, .5), (s * 1.05, 5.63, 1.1), M['tail'])
     pr.wheel(s * 1.05, -3.6, .5, .32); pr.wheel(s * 1.05, 3.3, .5, .32)
@@ -296,6 +321,68 @@ pr.cyl('Fan', .2, .03, (.33, -.08, 0), M['fan'], seg=10, rot=(0, math.pi / 2, 0)
 pr.box('Bracket', (.34, .05, .05), (.17, -.35, -.31), M['steel']); pr.box('Bracket', (.34, .05, .05), (.17, .35, -.31), M['steel'])
 pr = Prop('Manhole')
 pr.cyl('Lid', .38, .03, (0, 0, .015), M['manhole'], seg=12)
+
+# ---------------- Seoul street life ----------------
+pr = Prop('MetroEntrance')     # stairs go down toward +Y, the open end faces -Y
+pr.box('Well', (2.6, 5.6, .02), (0, 0, .01), M['well'])
+for k in range(9): pr.box('Step', (2.4, .05, .02), (0, -2.4 + k * .55, .03), M['stepL'])
+for x in (-1.45, 1.45):
+    pr.box('Wall', (.3, 6.0, 1.05), (x, .2, .52), M['granite'])
+    pr.box('Glass', (.04, 5.4, 1.5), (x, .5, 1.8), M['glass'])
+    pr.box('Rail', (.06, 5.6, .06), (x * .9, .2, .95), M['steelL'])
+pr.box('BackWall', (3.2, .3, 2.6), (0, 3.15, 1.3), M['granite'])
+pr.box('Canopy', (3.3, 6.3, .14), (0, .4, 2.62), M['glass'])
+pr.box('CanopyEdge', (3.4, .16, .3), (0, -2.75, 2.55), M['steel'])
+pr.box('EdgeSign', (2.2, .04, .2), (0, -2.85, 2.55), M['metro'])
+pr.cyl('SignPole', .07, 3.3, (1.9, -2.9, 1.65), M['steel'], seg=8)
+pr.box('SignBox', (.14, .9, .9), (1.9, -2.9, 3.5), M['metro'])
+pr.box('SignLine', (.16, .55, .55), (1.9, -2.9, 3.5), M['metroL'])
+
+pr = Prop('Pojangmacha')       # orange street-food tent, door flap faces -Y
+pr.box('Wall', (2.6, 3.4, 1.9), (0, 0, .95), M['tarp'])
+pr.prism('Roof', [(-1.85, 1.9), (1.85, 1.9), (1.85, 2.05), (0, 2.55), (-1.85, 2.05)], 2.8, 2.8, M['tarpD'])
+pr.box('Flap', (1.2, .04, 1.4), (0, -1.72, 1.2), M['tarpD'])
+for x in (-.9, .9): pr.cyl('Stool', .16, .42, (x, -2.2, .21), M['cone'], seg=8)
+
+pr = Prop('Planter')
+pr.box('Box', (1.6, .6, .5), (0, 0, .25), M['concrete'])
+for x in (-.5, 0, .5): pr.ico('Shrub', .38, (x, 0, .7), M['leaf'], sub=1, squash=(1, .8, .8))
+
+pr = Prop('AFrameSign')        # sandwich board, faces +X and -X
+pr.box('Panel', (.06, .6, .9), (.18, 0, .45), M['signL'], rot=(0, -.2, 0))
+pr.box('Panel', (.06, .6, .9), (-.18, 0, .45), M['signL'], rot=(0, .2, 0))
+pr.box('Top', (.1, .62, .06), (0, 0, .92), M['steel'])
+
+pr = Prop('TableSet')          # convenience-store plastic table with stools
+pr.box('Top', (.8, .8, .04), (0, 0, .72), M['table'])
+for x in (-.35, .35):
+    for y in (-.35, .35): pr.cyl('Leg', .025, .7, (x, y, .35), M['table'], seg=5)
+for x, y in ((-.75, 0), (.75, 0), (0, -.75), (0, .75)): pr.cyl('Stool', .17, .45, (x, y, .23), M['table'], seg=8)
+
+pr = Prop('DeliveryBike')      # parked motorbike with a delivery box, nose toward -Y
+pr.box('Body', (.34, 1.1, .4), (0, 0, .55), M['paint'])
+pr.box('Seat', (.3, .6, .1), (0, .2, .8), M['trim'])
+pr.box('Box', (.48, .48, .45), (0, .55, 1.05), M['box'])
+pr.cyl('Fork', .03, .8, (0, -.62, .65), M['steel'], seg=6, rot=(.35, 0, 0))
+pr.box('Bar', (.62, .05, .05), (0, -.72, 1.0), M['steel'])
+pr.box('Head', (.16, .05, .1), (0, -.76, .85), M['head'])
+for y in (-.62, .5): pr.cyl('Tire', .26, .1, (0, y, .26), M['tire'], seg=12, rot=(0, math.pi / 2, 0))
+
+pr = Prop('GuardRail')         # 2.5 m pedestrian fence along the kerb (runs along Y)
+for y in (-1.2, 1.2): pr.box('Post', (.07, .07, 1.0), (0, y, .5), M['rail'])
+pr.box('Top', (.06, 2.5, .07), (0, 0, .98), M['rail'])
+pr.box('Mid', (.04, 2.5, .05), (0, 0, .25), M['rail'])
+for k in range(-5, 6): pr.box('Bar', (.025, .025, .7), (0, k * .2, .6), M['rail'])
+pr.box('Band', (.05, 2.4, .08), (0, 0, .85), M['railY'])
+
+pr = Prop('CCTVPole')          # city camera mast, camera looks toward -Y
+pr.cyl('Pole', .12, 6.6, (0, 0, 3.3), M['steelL'], seg=8, r2=.09)
+pr.box('Arm', (.08, .9, .08), (0, -.4, 6.45), M['steelL'])
+pr.box('Housing', (.28, .6, .28), (0, -.95, 6.3), M['rail'], rot=(-.35, 0, 0))
+pr.cyl('Lens', .1, .06, (0, -1.27, 6.18), M['glass'], seg=10, rot=(math.pi / 2 - .35, 0, 0))
+pr.ico('IR', .05, (0, -1.2, 6.5), M['ir'], sub=1)
+pr.box('Sign', (.03, .55, .4), (.12, 0, 2.8), M['cctvY'])
+pr.box('Cabinet', (.3, .5, .7), (-.2, 0, 1.4), M['steelL'])
 
 # ---------------- save + export ----------------
 os.makedirs(OUT, exist_ok=True)
