@@ -19,7 +19,7 @@ A 3D browser manhunt prototype. You are the **Ghost**: an invisible operator in 
    - **Walkie-talkie** (R): arm it, then click a map node to send the nearest patrol there.
    - **Coffee** (C): +35 bandwidth per sip, 3 sips.
    - **Case file** (F): the suspect's mugshot, outfit color, escape pattern and counter tool.
-4. You win when a patrol reaches the suspect. You lose if he exits through a gate or time (3:00) runs out.
+4. There is no time limit. The clock counts up and your **catch time** is the score; the fastest catch per suspect and difficulty is saved as your record. You lose only if he exits through a city gate.
 
 ### Tools
 
@@ -52,11 +52,13 @@ js/sim.js                  game simulation: city graph, suspect AI, police, pede
 js/laptop.js               GHOST_OS: multi-app laptop UI (map, CCTV, traffic, metro, ops, intel) drawn to the screen canvas
 js/city3d.js               low-poly 3D city rendered from each hacked camera (streets, crowds, cars, neon, police)
 js/props.js                canvas textures for the case file paper and the walkie-talkie LCD
-blender/build_bundle.py    generates every low-poly prop with Blender's Python API (bpy)
+blender/build_bundle.py    generates every low-poly room prop with Blender's Python API (bpy)
+blender/build_street.py    generates the street kit for the CCTV city (cars, taxi, bus, police car, people, lamps, traffic lights, poles, trees...)
 assets/ghost_tracker_bundle.blend   the Blender object bundle (one collection per prop group)
 assets/room.glb            glTF export of the bundle
 assets/room.json           the same GLB as base64 inside JSON (what the web page loads)
-scripts/check.mjs          headless smoke test: runs every suspect/difficulty with all tools, validates room.json
+assets/street_bundle.blend / street.glb / street.json   the street kit, same three formats
+scripts/check.mjs          headless smoke test: runs every suspect/difficulty with all tools, validates room.json and street.json
 .github/workflows/pages.yml  CI: syntax + smoke test, then deploys to GitHub Pages
 ```
 
@@ -99,12 +101,19 @@ python3 -m venv .venv
 .venv/bin/python blender/build_bundle.py
 ```
 
+```bash
+.venv/bin/python blender/build_street.py
+```
+
 This rewrites `assets/ghost_tracker_bundle.blend`, `assets/room.glb` and `assets/room.json`. Open the `.blend` in Blender to inspect the collections: Room, CitySkyline, Desk, Laptop, Coffee, Radio, CaseFile, Pendant.
+
+`build_street.py` rewrites `assets/street_bundle.blend`, `assets/street.glb` and `assets/street.json`. Each prop is one collection with a root empty named `P_<Name>` (for example `P_Car_Sedan`, `P_TrafficLight`). `js/city3d.js` finds props by that name and draws every material as one instanced mesh, so thousands of cars, people and lamps cost few draw calls. Materials ending in `_Tint` (car paint, clothes, skin, hair, leaves, umbrellas) are white in Blender and get a color per instance in the browser. Props face Blender -Y (forward) and their +X side faces the road.
 
 Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, `GRP_Radio`, `GRP_CaseFile`, `LaptopScreen`, `RadioLCD`, `CaseFilePaper`, `Coffee`, `RadioLED`). Keep those names if you edit the script.
 
 ## Changelog
 
+- **v4: real streets, no time limit.** The clock counts up and the catch time is the score (best time saved per suspect and difficulty). The CCTV city was rebuilt for realism: a Blender street kit (sedans, SUVs, taxis, city buses, police cars, e-scooters, pedestrians with umbrellas and backpacks, street lamps, Korean-style traffic lights that change and turn red under TRAFFIC CTRL, utility poles with sagging wires, trees, bus stops, vending machines, trash bags, bollards, rooftop AC units, water tanks and antennas). Asphalt and paving textures, raised sidewalks with curbs, double yellow center lines, stop lines, zebra crossings, speed bumps, manholes and puddles. Buildings got six facade styles, lit shop fronts with English shop signs, vertical neon blade signs, rooftop LED billboards, wall-mounted AC units and parapets. Alleys are narrow with buildings close to the kerb, and the city edge is closed by an outer ring of buildings. Rain, headlight beams, shop light on the pavement, a light-polluted sky and wet reflections.
 - **v3: GHOST_OS apps.** The laptop no longer shows everything at once: City Map, CCTV, Traffic, Metro, Ops and Intel are separate apps (dock or keys 1-6). CCTV feeds are now real 3D renders of a low-poly city (lit windows, neon, street lamps, animated pedestrians and cars, police lightbars) with lens grading. The map was redrawn with river, parks, building footprints, road casings, labels, grid and scale bar. Radio messages appear as an in-OS notification. GitHub Actions workflow for checks and Pages deploy.
 - **GitHub Pages.** `.nojekyll` keeps files as-is.
 
