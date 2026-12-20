@@ -275,14 +275,64 @@ export function createCity(kitRoot) {
   for (let x = X0; x < X1; x += 10) {
     land.quad([x, 0, -500], [x, 0, top(x) - 16], [x + 10, 0, top(x + 10) - 16], [x + 10, 0, -500]);
     land.quad([x, 0, bot(x) + 14], [x, 0, 1100], [x + 10, 0, 1100], [x + 10, 0, bot(x + 10) + 14]);
-    bank.quad([x, 0, top(x)], [x, -2, top(x)], [x + 10, -2, top(x + 10)], [x + 10, 0, top(x + 10)]);
-    bank.quad([x + 10, 0, bot(x + 10)], [x + 10, -2, bot(x + 10)], [x, -2, bot(x)], [x, 0, bot(x)]);
+    // stepped concrete revetment down to the water, like the Han River banks
+    for (const [y0, y1, d0, d1] of [[0, -.7, 0, 0], [-.7, -.7, 0, 1.4], [-.7, -1.5, 1.4, 1.4], [-1.5, -1.5, 1.4, 2.6], [-1.5, -2.6, 2.6, 2.6]]) {
+      bank.quad([x, y0, top(x) + d0], [x, y1, top(x) + d1], [x + 10, y1, top(x + 10) + d1], [x + 10, y0, top(x + 10) + d0]);
+      bank.quad([x + 10, y0, bot(x + 10) - d0], [x + 10, y1, bot(x + 10) - d1], [x, y1, bot(x) - d1], [x, y0, bot(x) - d0]);
+    }
     park.quad([x, 0, top(x) - 16], [x, 0, top(x)], [x + 10, 0, top(x + 10)], [x + 10, 0, top(x + 10) - 16]);
     park.quad([x, 0, bot(x)], [x, 0, bot(x) + 14], [x + 10, 0, bot(x + 10) + 14], [x + 10, 0, bot(x + 10)]);
   }
+  const bikeP = new Builder(), walkP = new Builder(), pathLine = new Builder();
+  const bridgeX = edges.filter(e => e.type === 'road' && Math.abs(nodes[e.a].r - nodes[e.b].r) === 1 && Math.min(nodes[e.a].r, nodes[e.b].r) === 2).map(e => (nodes[e.a].x + nodes[e.b].x) / 2);
+  for (let x = X0; x < X1; x += 10) for (const [f, sg] of [[top, -1], [bot, 1]]) {
+    if (bridgeX.some(bx => x + 10 > bx - 9 && x < bx + 9)) continue;   // paths pass under the bridges
+    const wd = sg < 0 ? 16 : 14, bc = sg * wd * .45, wc = sg * wd * .8, P2 = (xx, o) => [xx, f(xx) + o];
+    for (const [B, o, w] of [[bikeP, bc, 3.2], [walkP, wc, 2.2]]) { const a = P2(x, o), b = P2(x + 10, o); B.strip(a[0], a[1], b[0], b[1], w, .04) }
+    if ((x / 10) % 2 === 0) { const a = P2(x, bc), b = P2(x + 5, bc); pathLine.strip(a[0], a[1], b[0], b[1], .12, .05) }
+  }
+  scene.add(new THREE.Mesh(bikeP.geo(0, true), std(0x5a3a36, { roughness: .5 })), new THREE.Mesh(walkP.geo(4, true), walkMat), new THREE.Mesh(pathLine.geo(0, true), std(0xe0b440, { emissive: 0x201808 })));
   scene.add(new THREE.Mesh(land.geo(8, true), paveMat), new THREE.Mesh(bank.geo(), std(0x4a4e52, { side: THREE.DoubleSide })), new THREE.Mesh(park.geo(0, true), std(0x1c3322)));
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, 140).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0a1c2c, roughness: .08, metalness: .9 }));
-  water.position.set((X0 + X1) / 2, -1.5, 310); scene.add(water);
+  // water: rain-pocked ripples, a fresnel sheen of the orange city sky, and fog to match the scene
+  const waterMat = new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 }, fogC: { value: new THREE.Color('#141a22') } },
+    vertexShader: 'varying vec3 vW; varying float vD; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vec4 mv = viewMatrix * w; vD = -mv.z; gl_Position = projectionMatrix * mv; }',
+    fragmentShader: `uniform float uT; uniform vec3 fogC; varying vec3 vW; varying float vD;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+      void main(){
+        vec2 p = vW.xz;
+        float r = n(p * .35 + vec2(uT * .25, uT * .1)) * .6 + n(p * 1.3 - vec2(uT * .5, -uT * .3)) * .4;   // swell
+        vec2 c = floor(p * .7); float ph = fract(h(c) + uT * .9); float ring = smoothstep(.06, .0, abs(length(fract(p * .7) - .5) - ph * .45)) * (1. - ph);   // rain rings
+        vec3 V = normalize(cameraPosition - vW); float fr = pow(1. - max(V.y, 0.), 3.);
+        vec3 col = mix(vec3(.003, .006, .011), vec3(.02, .016, .017), fr) + r * .005 + ring * .009;   // linear values
+        float fog = 1. - exp(-pow(.0058 * vD, 2.)); gl_FragColor = vec4(mix(col, fogC, fog), 1.);
+      }` });
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, 140, 1, 1).rotateX(-Math.PI / 2), waterMat);
+  water.position.set((X0 + X1) / 2, -1.3, 310); scene.add(water);
+  // long wobbling reflections of the lights on both banks
+  const refl = [], RC = ['#ffc880', '#ffc880', '#ffe0b0', '#ff2bd6', '#00e5ff', '#ffb347', '#a970ff', '#fff3b0'];
+  for (let x = X0 + 300; x < X1 - 300; x += 5 + R() * 9) for (const sg of [-1, 1]) if (R() < .55) refl.push({ x, z: (sg < 0 ? top(x) + 2.8 : bot(x) - 2.8), sg, len: 10 + R() * 26, w: .8 + R() * 1.8, col: pick(RC) });
+  // bridge rail lights shine on the water too
+  const bridgeLights = [];
+  for (const e of edges) { const A = nodes[e.a], B = nodes[e.b]; if (e.type !== 'road' || !(A.r === 2 && B.r === 3 || A.r === 3 && B.r === 2)) continue;
+    const L = Math.hypot(B.x - A.x, B.y - A.y), dx = (B.x - A.x) / L, dz = (B.y - A.y) / L;
+    for (let d = 0; d < L; d += 4) { const x = A.x + dx * d, z = A.y + dz * d; if (z < top(x) - 1 || z > bot(x) + 1) continue;
+      for (const sg of [-1, 1]) { const lx = x - dz * sg * (ROAD_W.road / 2 + .35), lz = z + dx * sg * (ROAD_W.road / 2 + .35); bridgeLights.push([lx, lz]); if (z > top(x) + 2 && z < bot(x) - 2 && (d / 4) % 2 === 0) refl.push({ x: lx, z: lz, sg: -1, len: 6 + R() * 6, w: .5, col: '#ffe6b8' }) } } }
+  const reflMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uT: { value: 0 } },
+    vertexShader: `attribute vec3 aCol; attribute float aSeed; varying vec2 vUv; varying vec3 vC; varying float vS;
+      void main(){ vUv = uv; vC = aCol; vS = aSeed;
+        // a reflection always runs from the light toward whoever is looking: turn the streak to face this camera
+        vec3 o = (modelMatrix * instanceMatrix[3]).xyz; float w = length(instanceMatrix[0].xyz), len = length(instanceMatrix[2].xyz);
+        vec2 d = normalize(cameraPosition.xz - o.xz), pp = vec2(-d.y, d.x);
+        vec2 xz = o.xz + pp * position.x * w + d * position.z * len;
+        gl_Position = projectionMatrix * viewMatrix * vec4(xz.x, o.y, xz.y, 1.); }`,
+    fragmentShader: 'uniform float uT; varying vec2 vUv; varying vec3 vC; varying float vS; void main(){ float x = abs(vUv.x - .5) * 2.; float band = .55 + .45 * sin(vUv.y * 46. + uT * 3. + vS * 20.) * sin(vUv.y * 13. - uT * 1.7 + vS * 7.); float a = (1. - x * x) * pow(vUv.y, 1.5) * band * .9; gl_FragColor = vec4(vC * a, 1.); }' });
+  const reflGeo = new THREE.PlaneGeometry(1, 1).translate(0, -.5, 0).rotateX(-Math.PI / 2);
+  const rcol = new Float32Array(refl.length * 3), rseed = new Float32Array(refl.length);
+  const reflM = new THREE.InstancedMesh(reflGeo, reflMat, refl.length);
+  refl.forEach((q, k) => { O3.position.set(q.x, -1.25, q.z); O3.rotation.set(0, q.sg < 0 ? 0 : Math.PI, 0); O3.scale.set(q.w, 1, q.len); O3.updateMatrix(); reflM.setMatrixAt(k, O3.matrix); col.set(q.col); rcol.set([col.r, col.g, col.b], k * 3); rseed[k] = R() });
+  reflGeo.setAttribute('aCol', new THREE.InstancedBufferAttribute(rcol, 3)); reflGeo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(rseed, 1));
+  reflM.computeBoundingSphere(); scene.add(reflM);
 
   /* ---- roads ---- */
   const surf = edges.filter(e => e.type === 'alley' || e.type === 'road' || e.type === 'hwy');
@@ -502,8 +552,14 @@ export function createCity(kitRoot) {
 
   /* ---- CCTV camera spots: nothing tall may stand right in front of a lens ---- */
   // each lens hangs off a mast on the kerb: wide streets put it further out
-  for (const n of nodes) if (n.cam) n.camSide = edges.some(e => (e.a === n.id || e.b === n.id) && (e.type === 'road' || e.type === 'hwy')) ? 5.4 : 3.0;
-  const camSpots = nodes.filter(n => n.cam).map(n => { const b = camBasis(n); return [b.x + b.r[0] * n.camSide, b.y + b.r[1] * n.camSide] });
+  for (const n of nodes) if (n.cam) {   // offset follows the street the lens stands on (the one behind the camera)
+    const b = camBasis(n); let best = null, bd = -2;
+    for (const e of edges) { if (e.a !== n.id && e.b !== n.id) continue; const o = nodes[e.a === n.id ? e.b : e.a], L = Math.hypot(o.x - n.x, o.y - n.y), d = -((o.x - n.x) * b.f[0] + (o.y - n.y) * b.f[1]) / L; if (d > bd) { bd = d; best = e } }
+    const behind = best && bd > .7;   // a street runs behind the lens; if not, hang it right at the corner
+    n.camSide = behind ? (best.type === 'alley' ? 1.8 : 5.4) : 2.0; const back = behind ? 10 : 1.5;
+    n.camPos = [n.x - b.f[0] * back + b.r[0] * n.camSide, n.y - b.f[1] * back + b.r[1] * n.camSide];
+  }
+  const camSpots = nodes.filter(n => n.cam).map(n => n.camPos);
   const clear = (x, z, r = 7) => !camSpots.some(c => Math.hypot(c[0] - x, c[1] - z) < r);
 
   /* ---- street furniture ---- */
@@ -576,8 +632,8 @@ export function createCity(kitRoot) {
   }
   // the city's own camera masts: each camera is visible from the others
   for (const n of nodes) if (n.cam) {
-    const b = camBasis(n), off = n.camSide + .3;   // mast stands just behind and outside its own lens
-    cctvI.add(place(b.x + b.r[0] * off - b.f[0] * 1.6, .16, b.y + b.r[1] * off - b.f[1] * 1.6, Math.atan2(b.f[0], b.f[1])));
+    const b = camBasis(n), [px, pz] = n.camPos;   // mast stands just behind and outside its own lens
+    cctvI.add(place(px + b.r[0] * .3 - b.f[0] * 1.6, .16, pz + b.r[1] * .3 - b.f[1] * 1.6, Math.atan2(b.f[0], b.f[1])));
   }
   // Seoul metro entrances on the sidewalk next to each station junction
   for (const n of nodes) if (n.st) {
@@ -585,6 +641,30 @@ export function createCity(kitRoot) {
     const d = s.A === n ? s.ra + 11 : s.L - s.rb - 11, t = at(s, 1, s.w / 2 + 3.4, d); metroI.add(place(t.x, .16, t.z, t.yaw));
     pools.push([t.x, t.z, .7]);
   }
+  // Han River park: lamps and benches along the walking path, trees on the land side
+  const benchI = new Inst(scene, kit('Bench'), 200);
+  for (let x = -40; x < 1040; x += 6) for (const [f, sg, wd] of [[top, -1, 16], [bot, 1, 14]]) {
+    const k = Math.round(x / 6), z = f(x), dz = (f(x + 1) - f(x - 1)) / 2, yawAlong = Math.atan2(1, dz);   // +Z of the prop along the bank
+    const near = (o) => [x, z + sg * o], onRoad = segs.some(q => q.e.type !== 'alley' && Math.abs((x - q.A.x) * q.rx + (z - q.A.y) * q.rz) < q.w / 2 + 3 && ((x - q.A.x) * q.dx + (z - q.A.y) * q.dz) > -2 && ((x - q.A.x) * q.dx + (z - q.A.y) * q.dz) < q.L + 2);
+    if (onRoad) continue;
+    if (k % 5 === 0) { const [lx, lz] = near(wd * .62); if (clear(lx, lz, 9)) { lampI.add(place(lx, 0, lz, sg < 0 ? yawAlong + Math.PI : yawAlong)); pools.push([lx, lz - sg * 1.9, .9]) } }
+    if (k % 4 === 2) { const [bx, bz] = near(wd * .62); benchI.add(place(bx, 0, bz, sg < 0 ? yawAlong + Math.PI : yawAlong)) }
+    if (k % 2 === 1 && R() < .75) { const [tx2, tz2] = near(wd * .95); if (clear(tx2, tz2, 11)) { const id = treeI.add(place(tx2, 0, tz2, R() * 6, .8 + R() * .4)); treeI.tint(id, 'Leaf_Tint', col.setHSL(.26 + R() * .08, .3 + R() * .2, .12 + R() * .08)) } }
+  }
+  benchI.done();
+  // bridges: girders under the deck edge, piers in the water, a row of lights on each rail
+  const girder = new Builder(), piers = new Builder();
+  for (const q of segs) { if (!(q.A.r === 2 && q.Bn.r === 3 || q.A.r === 3 && q.Bn.r === 2) || q.e.type !== 'road') continue;
+    let d0 = null, d1 = null; for (let d = 0; d <= q.L; d += 1) { const p = q.P(d, 0); if (p[1] > top(p[0]) - .5 && p[1] < bot(p[0]) + .5) { if (d0 == null) d0 = d; d1 = d } }
+    if (d0 == null) continue;
+    for (const sg of [-1, 1]) { const a = q.P(d0, sg * (q.w / 2 + .5)), b = q.P(d1, sg * (q.w / 2 + .5)), a2 = q.P(d0, sg * (q.w / 2 - 1)), b2 = q.P(d1, sg * (q.w / 2 - 1));
+      girder.quad([a[0], .05, a[1]], [b[0], .05, b[1]], [b[0], -1.1, b[1]], [a[0], -1.1, a[1]]); girder.quad([a[0], -1.1, a[1]], [b[0], -1.1, b[1]], [b2[0], -1.1, b2[1]], [a2[0], -1.1, a2[1]]) }
+    { const a = q.P(d0, -q.w / 2), b = q.P(d1, -q.w / 2), c = q.P(d1, q.w / 2), d = q.P(d0, q.w / 2); girder.quad([a[0], -.4, a[1]], [b[0], -.4, b[1]], [c[0], -.4, c[1]], [d[0], -.4, d[1]]) }   // deck underside
+    for (let d = d0 + 9; d < d1 - 5; d += 14) for (const o of [-q.w / 3, q.w / 3]) { const c = q.P(d, o); for (let k = 0; k < 4; k++) { const a1 = k / 4 * 6.283, a2 = (k + 1) / 4 * 6.283, r = 1.1; piers.quad([c[0] + Math.cos(a1) * r, -4, c[1] + Math.sin(a1) * r], [c[0] + Math.cos(a2) * r, -4, c[1] + Math.sin(a2) * r], [c[0] + Math.cos(a2) * r, -1.1, c[1] + Math.sin(a2) * r], [c[0] + Math.cos(a1) * r, -1.1, c[1] + Math.sin(a1) * r]) } }
+  }
+  scene.add(new THREE.Mesh(girder.geo(), std(0x3a3f46, { side: THREE.DoubleSide, metalness: .4, roughness: .5 })), new THREE.Mesh(piers.geo(), std(0x55585c, { side: THREE.DoubleSide })));
+  { const bl = new THREE.InstancedMesh(new THREE.SphereGeometry(.12, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffe6b8 }), bridgeLights.length);
+    bridgeLights.forEach((p, k) => { O3.position.set(p[0], 1.25, p[1]); O3.rotation.set(0, 0, 0); O3.scale.setScalar(1); O3.updateMatrix(); bl.setMatrixAt(k, O3.matrix) }); bl.computeBoundingSphere(); scene.add(bl) }
   [lampI, poleI, treeI, sigI, stopI, vendI, trashI, bollI, coneI, barI, holeI, wallAC, roofAC, tank, mast, railI, tentI, tableI, plantI, aframeI, bikeI, cctvI, metroI, ...Object.values(parked)].forEach(i => i.done());
   // warm glow on the pavement around street-food tents
   if (tentGlow.length) { const tg = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTex('rgba(255,150,60,.5)', 'rgba(255,120,40,.12)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), tentGlow.length);
@@ -632,6 +712,11 @@ export function createCity(kitRoot) {
   suspect.add(sPerson, scooter, sCar, ring); scene.add(suspect);
   const cops = [0, 1, 2].map(() => { const g = clone(kit('Car_Police')); g.userData = { red: g.getObjectByName('PoliceRed'), blue: g.getObjectByName('PoliceBlue'), yaw: 0 }; scene.add(g); return g });
   const copGlow = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: gTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), 3); copGlow.frustumCulled = false; scene.add(copGlow);
+
+  /* ---- Han River tour boats: slow, lit, with a warm smear on the water ---- */
+  const boats = [0, 1].map(k => { const g = clone(kit('CruiseBoat')); g.position.y = -1.3; scene.add(g);
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(14, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTex('rgba(255,190,110,.55)', 'rgba(255,160,80,.12)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.position.y = -1.22; scene.add(glow); return { g, glow, off: k * 640, dir: k ? -1 : 1, lane: k ? 7 : -7 } });
 
   /* ---- rain ---- */
   const RN = 3500, rp = [], re = [];
@@ -735,7 +820,12 @@ export function createCity(kitRoot) {
       ring.visible = v.scan > G.now; ring.rotation.y = time * 3;
       suspectPos = { x: suspect.position.x, z: suspect.position.z, y: car ? .9 : 1.1 };
     } else suspectPos = null;
-    rainMat.uniforms.uT.value = time;
+    rainMat.uniforms.uT.value = time; waterMat.uniforms.uT.value = time; reflMat.uniforms.uT.value = time;
+    for (const b of boats) {   // loop along the river between the city edges
+      const span = 1300, u = ((time * 4.5 * b.dir + b.off) % span + span) % span, x = -150 + u, z = riverY(x) + b.lane, z2 = riverY(x + b.dir) + b.lane;
+      b.g.position.x = x; b.g.position.z = z; b.g.rotation.y = Math.atan2(-(b.dir), -(z2 - z)) + Math.PI;   // bow (-Y in Blender = +Z here) points along travel
+      b.glow.position.set(x, -1.22, z); b.glow.rotation.y = b.g.rotation.y;
+    }
   }
 
   /* ---- CCTV cameras ---- */
@@ -748,8 +838,8 @@ export function createCity(kitRoot) {
     const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(es, .03).texture; pm.dispose(); envReady = true;
   }
   function poseCam(node) {
-    const b = camBasis(node), side = node.camSide || 3.5;
-    cam.position.set(b.x + b.r[0] * side, 6.5, b.y + b.r[1] * side);
+    const b = camBasis(node), p = node.camPos || [b.x + b.r[0] * 3.5, b.y + b.r[1] * 3.5];
+    cam.position.set(p[0], 6.5, p[1]);
     cam.lookAt(b.x + b.f[0] * 36, 0, b.y + b.f[1] * 36); cam.updateMatrixWorld();
   }
   function render(renderer, node, rt) {
