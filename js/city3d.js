@@ -165,6 +165,11 @@ function billboardTex() {   // 2 x 2 rooftop LED ads
   return tex(c, false);
 }
 // far skyline: mostly dark glass, a few small lit windows (24 m per tile)
+function awningTex() {   // 4 striped canvas awnings stacked in rows
+  const [c, g] = canvas(128, 256), cols = [['#7a1d22', '#d8d4cc'], ['#1d4a3a', '#d8d4cc'], ['#22355e', '#c8c4bc'], ['#b0601a', '#e0d8c8']];
+  cols.forEach((p, i) => { for (let x = 0; x < 128; x += 16) { g.fillStyle = p[(x / 16) % 2]; g.fillRect(x, i * 64, 16, 64) } g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, i * 64 + 54, 128, 10) });
+  speckle(g, 128, 256, 600, ['rgba(0,0,0,.4)', 'rgba(255,255,255,.15)'], 1); return tex(c, false);
+}
 function farTex() {
   const [c, g] = canvas(256, 256), [e, h] = canvas(256, 256); g.fillStyle = '#20262e'; g.fillRect(0, 0, 256, 256); h.fillStyle = '#000'; h.fillRect(0, 0, 256, 256);
   for (let y = 4; y < 256; y += 32) for (let x = 4; x < 256; x += 32) { const on = R() < .2, cc = R() < .6 ? '#ffd9a0' : '#cfe6ff'; g.fillStyle = on ? cc : '#151a20'; g.fillRect(x, y, 22, 18); if (on) { h.fillStyle = cc; h.globalAlpha = .3 + R() * .5; h.fillRect(x, y, 22, 18); h.globalAlpha = 1 } }
@@ -339,7 +344,7 @@ export function createCity(kitRoot) {
   const styles = [0, 1, 2, 3, 4, 5].map(s => facadeTex(s, 3 + s * 7));
   const shops = shopAtlas(), blades = bladeAtlas(), boards = billboardTex();
   const SH = 4.2;   // shop band height
-  const upper = styles.map(() => new Builder()), shopB = new Builder(), roofs = new Builder(), cornice = new Builder(), bladeB = new Builder(), boardB = new Builder();
+  const upper = styles.map(() => new Builder()), awn = new Builder(), shopB = new Builder(), roofs = new Builder(), cornice = new Builder(), bladeB = new Builder(), boardB = new Builder();
   const wallAC = new Inst(scene, kit('WallAC'), 1600), roofAC = new Inst(scene, kit('RoofAC'), 400), tank = new Inst(scene, kit('WaterTank'), 160), mast = new Inst(scene, kit('Antenna'), 120);
   const spill = [];   // shop light on the pavement
   const tallest = [];
@@ -354,6 +359,10 @@ export function createCity(kitRoot) {
         const e = Math.min(L, s + 8), shop = Math.floor(R() * 16), row = shop >> 1, u0 = (shop & 1) * .5, u1 = u0 + .5 * (e - s) / 8, v0 = 1 - (row + 1) / 8, v1 = v0 + 1 / 8 * .985;
         const p = [a[0] + tx * s, a[1] + tz * s], q = [a[0] + tx * e, a[1] + tz * e];
         shopB.quad([p[0], 0, p[1]], [q[0], 0, q[1]], [q[0], SH, q[1]], [p[0], SH, p[1]], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+        if (e - s > 4 && R() < .3) {   // canvas awning sloping out over the pavement
+          const ar = Math.floor(R() * 4), v0 = 1 - (ar + 1) / 4, v1 = v0 + .2, ox = 1.5, y0 = SH - .25, y1 = SH - .95;
+          awn.quad([p[0], y0, p[1]], [q[0], y0, q[1]], [q[0] + nx * ox, y1, q[1] + nz * ox], [p[0] + nx * ox, y1, p[1] + nz * ox], [[0, v1], [(e - s) / 4, v1], [(e - s) / 4, v0], [0, v0]]);
+        }
         const gcol = shops.glow[shop]; if (gcol && e - s > 4) spill.push({ x: (p[0] + q[0]) / 2 + nx * 2, z: (p[1] + q[1]) / 2 + nz * 2, yaw: Math.atan2(tx, tz), w: e - s, col: gcol });
       }
       // cornice above the shops
@@ -394,6 +403,7 @@ export function createCity(kitRoot) {
   });
   styles.forEach((t, i) => scene.add(new THREE.Mesh(upper[i].geo(), new THREE.MeshStandardMaterial({ map: t.map, emissiveMap: t.emissiveMap, emissive: 0xffffff, emissiveIntensity: 1.25, roughness: .75, metalness: i === 2 ? .3 : 0 }))));
   scene.add(new THREE.Mesh(shopB.geo(), new THREE.MeshStandardMaterial({ map: shops.map, emissiveMap: shops.emissiveMap, emissive: 0xffffff, emissiveIntensity: 1.5, roughness: .4, metalness: .1 })));
+  { const aw = awningTex(); aw.wrapS = THREE.RepeatWrapping; scene.add(new THREE.Mesh(awn.geo(), std(0xffffff, { map: aw, side: THREE.DoubleSide, emissive: 0x2a1a10, roughness: .9 }))) }
   scene.add(new THREE.Mesh(roofs.geo(), std(0x2a2d31, { side: THREE.DoubleSide })), new THREE.Mesh(cornice.geo(), std(0x2e3135, { side: THREE.DoubleSide })));
   scene.add(new THREE.Mesh(bladeB.geo(), new THREE.MeshBasicMaterial({ map: blades, side: THREE.DoubleSide })));
   scene.add(new THREE.Mesh(boardB.geo(), new THREE.MeshBasicMaterial({ map: boards, side: THREE.DoubleSide })));
@@ -410,28 +420,48 @@ export function createCity(kitRoot) {
   }
   scene.add(new THREE.Mesh(far.geo(), new THREE.MeshStandardMaterial({ color: 0x1a1e24, map: farTex(), emissive: 0xffffff, emissiveMap: farTex.e, emissiveIntensity: .9, side: THREE.DoubleSide, fog: false })));
 
+  /* ---- CCTV camera spots: nothing tall may stand right in front of a lens ---- */
+  // each lens hangs off a mast on the kerb: wide streets put it further out
+  for (const n of nodes) if (n.cam) n.camSide = edges.some(e => (e.a === n.id || e.b === n.id) && (e.type === 'road' || e.type === 'hwy')) ? 5.4 : 3.0;
+  const camSpots = nodes.filter(n => n.cam).map(n => { const b = camBasis(n); return [b.x + b.r[0] * n.camSide, b.y + b.r[1] * n.camSide] });
+  const clear = (x, z, r = 7) => !camSpots.some(c => Math.hypot(c[0] - x, c[1] - z) < r);
+
   /* ---- street furniture ---- */
   const lampI = new Inst(scene, kit('StreetLamp'), 400), poleI = new Inst(scene, kit('UtilityPole'), 400), treeI = new Inst(scene, kit('Tree'), 600);
   const sigI = new Inst(scene, kit('TrafficLight'), 200), stopI = new Inst(scene, kit('BusStop'), 40), vendI = new Inst(scene, kit('VendingMachine'), 120);
   const trashI = new Inst(scene, kit('TrashBags'), 300), bollI = new Inst(scene, kit('Bollard'), 600), coneI = new Inst(scene, kit('TrafficCone'), 120), barI = new Inst(scene, kit('Barricade'), 60), holeI = new Inst(scene, kit('Manhole'), 300);
   const parked = { sedan: new Inst(scene, kit('Car_Sedan'), 160), suv: new Inst(scene, kit('Car_SUV'), 80), scoot: new Inst(scene, kit('Scooter'), 60) };
   const pools = [], signals = [], wires = [];
+  const railI = new Inst(scene, kit('GuardRail'), 1400), tentI = new Inst(scene, kit('Pojangmacha'), 40), tableI = new Inst(scene, kit('TableSet'), 160), plantI = new Inst(scene, kit('Planter'), 300);
+  const aframeI = new Inst(scene, kit('AFrameSign'), 200), bikeI = new Inst(scene, kit('DeliveryBike'), 120), cctvI = new Inst(scene, kit('CCTVPole'), 60), metroI = new Inst(scene, kit('MetroEntrance'), 12);
+  const tentGlow = [];
   const at = (s, side, off, along) => { const p = s.P(along, side * off); return { x: p[0], z: p[1], yaw: Math.atan2(s.dx, s.dz) + (side > 0 ? 0 : Math.PI) } };   // side +1 = right of A->B, prop +X faces the road
   for (const s of segs) {
     const { w, L, ra, rb } = s, len = L - ra - rb;
     if (s.e.type === 'road') {
       for (let d = ra + 6, k = 0; d < L - rb - 4; d += 13, k++) {
         const sd = k % 2 ? 1 : -1;
-        const t = at(s, sd, w / 2 + 1.2, d), id = treeI.add(place(t.x, .16, t.z, R() * 6, .85 + R() * .35)); treeI.tint(id, 'Leaf_Tint', col.setHSL(.27 + R() * .08, .35 + R() * .2, .14 + R() * .08));
-        const l = at(s, -sd, w / 2 + .6, d + 6.5); lampI.add(place(l.x, .16, l.z, l.yaw)); const lp = s.P(d + 6.5, -sd * (w / 2 + .6 - 1.95)); pools.push([lp[0], lp[1], 1]);
+        const t = at(s, sd, w / 2 + 1.2, d), id = !clear(t.x, t.z, 11) ? -1 : treeI.add(place(t.x, .16, t.z, R() * 6, .85 + R() * .35)); treeI.tint(id, 'Leaf_Tint', col.setHSL(.27 + R() * .08, .35 + R() * .2, .14 + R() * .08));
+        const l = at(s, -sd, w / 2 + .6, d + 6.5); if (clear(l.x, l.z, 9)) { lampI.add(place(l.x, .16, l.z, l.yaw)); const lp = s.P(d + 6.5, -sd * (w / 2 + .6 - 1.95)); pools.push([lp[0], lp[1], 1]) }
       }
       if (len > 40 && R() < .6) { const t = at(s, 1, w / 2 + 2.3, ra + len * (.35 + R() * .3)); stopI.add(place(t.x, .16, t.z, t.yaw)) }
       for (let k = 0; k < 3; k++) if (R() < .5) { const t = at(s, R() < .5 ? 1 : -1, 11.1, ra + R() * len); const id = vendI.add(place(t.x, 0, t.z, t.yaw)); vendI.tint(id, 'VendBody_Tint', col.set(pick([0xc8202a, 0x1f5fd0, 0xe8e8e8, 0x2a2a2a]))) }
       for (const sg of [-1, 1]) for (const d of [ra + 4.4, L - rb - 4.4]) for (let k = -1; k <= 1; k++) { const t = at(s, sg, w / 2 + .45, d + k * 1.3); bollI.add(place(t.x, .16, t.z)) }
+      // pedestrian guard rails in runs along the kerb, broken for crossings and bus stops
+      for (const sg of [-1, 1]) { let d = ra + 8; while (d < L - rb - 8) { const run = 3 + Math.floor(R() * 6); if (R() < .55) for (let k = 0; k < run && d < L - rb - 8; k++, d += 2.55) { const t = at(s, sg, w / 2 + .35, d); railI.add(place(t.x, .16, t.z, t.yaw)) } d += 5 + R() * 10 } }
+      // shop-front life: convenience-store tables, planters, sandwich boards, parked delivery bikes
+      for (let d = ra + 7; d < L - rb - 6; d += 4 + R() * 6) {
+        const sg = R() < .5 ? 1 : -1, r = R();
+        if (r < .14) { const t = at(s, sg, w / 2 + 4.6, d); const id = tableI.add(place(t.x, .16, t.z, R() * 6)); tableI.tint(id, 'Table_Tint', col.set(pick([0x2f7a3e, 0x2f7a3e, 0xe8e8e8, 0x2a5aa8]))) }
+        else if (r < .3) { const t = at(s, sg, w / 2 + 5.6, d); const id = plantI.add(place(t.x, .16, t.z, t.yaw + Math.PI / 2)); plantI.tint(id, 'Leaf_Tint', col.setHSL(.28 + R() * .06, .35, .16 + R() * .06)) }
+        else if (r < .42) { const t = at(s, sg, w / 2 + 5.2, d); aframeI.add(place(t.x, .16, t.z, t.yaw + (R() - .5) * .6)) }
+        else if (r < .52) { const t = at(s, sg, w / 2 + 1.4, d); const id = bikeI.add(place(t.x, .16, t.z, t.yaw + (R() < .5 ? 0 : Math.PI) + (R() - .5) * .4)); bikeI.tint(id, 'Paint_Tint', col.set(pick([0xc8202a, 0xe8e8e8, 0x1a1c20, 0x2a6ad0]))) }
+        else if (r < .555) { const t = at(s, sg, w / 2 + 3.4, d); if (clear(t.x, t.z, 5)) { tentI.add(place(t.x, .16, t.z, t.yaw)); tentGlow.push([t.x, t.z]) } }
+      }
     } else if (s.e.type === 'alley') {
       const sd = R() < .5 ? 1 : -1; let last = null;
       for (let d = ra + 4; d < L - rb - 2; d += 21) {
-        const t = at(s, sd, w / 2 + .5, d); poleI.add(place(t.x, 0, t.z, t.yaw));
+        const t = at(s, sd, w / 2 + .5, d); if (!clear(t.x, t.z, 5)) continue; poleI.add(place(t.x, 0, t.z, t.yaw));
         const lp = s.P(d, sd * (w / 2 + .5 - 1.3)); pools.push([lp[0], lp[1], .8]);
         const top = [t.x, 9.7, t.z];
         if (last) for (const dy of [0, -.8, -1.5]) wires.push([[last[0], last[1] + dy, last[2]], [top[0], top[1] + dy, top[2]]]);
@@ -444,6 +474,7 @@ export function createCity(kitRoot) {
         if (R() < .12) { parked.scoot.add(m); continue }
         const I = R() < .3 ? parked.suv : parked.sedan, id = I.add(m); I.tint(id, 'Paint_Tint', col.set(pick(CAR_COL)));
       }
+      if (R() < .22) { const t = at(s, 1, w / 2 + 1.6, ra + 3 + R() * (len - 6)); if (clear(t.x, t.z, 5)) { tentI.add(place(t.x, 0, t.z, t.yaw)); tentGlow.push([t.x, t.z]) } }
       if (R() < .4) { const t = at(s, -1, w / 2 + 3.3, ra + R() * len); const id = vendI.add(place(t.x, 0, t.z, t.yaw)); vendI.tint(id, 'VendBody_Tint', col.set(pick([0xc8202a, 0x1f5fd0, 0xe8e8e8]))) }
     } else {   // highway lights in the median-less style: lamps on both sides
       for (let d = ra + 10, k = 0; d < L - rb - 6; d += 30, k++) { const sd = k % 2 ? 1 : -1, t = at(s, sd, w / 2 + 1, d); lampI.add(place(t.x, .16, t.z, t.yaw)); const lp = s.P(d, sd * (w / 2 + 1 - 1.95)); pools.push([lp[0], lp[1], 1.2]) }
@@ -452,6 +483,7 @@ export function createCity(kitRoot) {
       for (const [node, other, dirSign] of [[s.Bn, s.A, 1], [s.A, s.Bn, -1]]) {
         const d = dirSign > 0 ? L - rb - 5 : ra + 5, side = dirSign;   // stand on the right of travel toward `node`
         const p = s.P(d, side * (w / 2 + .7)), yaw = Math.atan2(s.dx * dirSign, s.dz * dirSign);
+        if (!clear(p[0], p[1], 9)) continue;
         const id = sigI.add(place(p[0], .16, p[1], yaw));
         signals.push({ id, node: node.id, axis: Math.abs(s.dx) > Math.abs(s.dz) ? 0 : 1 });
       }
@@ -462,7 +494,21 @@ export function createCity(kitRoot) {
     if (n.tun) for (let k = 0; k < 8; k++) { const a = k / 8 * 6.283; coneI.add(place(n.x + Math.cos(a) * 9, .04, n.y + Math.sin(a) * 9)) }
     if (n.tun) for (let k = 0; k < 4; k++) { const a = k / 4 * 6.283 + .4; barI.add(place(n.x + Math.cos(a) * 11, .04, n.y + Math.sin(a) * 11, -a)) }
   }
-  [lampI, poleI, treeI, sigI, stopI, vendI, trashI, bollI, coneI, barI, holeI, wallAC, roofAC, tank, mast, ...Object.values(parked)].forEach(i => i.done());
+  // the city's own camera masts: each camera is visible from the others
+  for (const n of nodes) if (n.cam) {
+    const b = camBasis(n), off = n.camSide + .3;   // mast stands just behind and outside its own lens
+    cctvI.add(place(b.x + b.r[0] * off - b.f[0] * 1.6, .16, b.y + b.r[1] * off - b.f[1] * 1.6, Math.atan2(b.f[0], b.f[1])));
+  }
+  // Seoul metro entrances on the sidewalk next to each station junction
+  for (const n of nodes) if (n.st) {
+    const s = segs.find(q => (q.A === n || q.Bn === n) && q.e.type === 'road'); if (!s) continue;
+    const d = s.A === n ? s.ra + 11 : s.L - s.rb - 11, t = at(s, 1, s.w / 2 + 3.4, d); metroI.add(place(t.x, .16, t.z, t.yaw));
+    pools.push([t.x, t.z, .7]);
+  }
+  [lampI, poleI, treeI, sigI, stopI, vendI, trashI, bollI, coneI, barI, holeI, wallAC, roofAC, tank, mast, railI, tentI, tableI, plantI, aframeI, bikeI, cctvI, metroI, ...Object.values(parked)].forEach(i => i.done());
+  // warm glow on the pavement around street-food tents
+  if (tentGlow.length) { const tg = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTex('rgba(255,150,60,.5)', 'rgba(255,120,40,.12)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), tentGlow.length);
+    tentGlow.forEach((p, k) => { O3.position.set(p[0], .21, p[1]); O3.rotation.set(0, 0, 0); O3.scale.set(9, 1, 9); O3.updateMatrix(); tg.setMatrixAt(k, O3.matrix) }); tg.computeBoundingSphere(); scene.add(tg) }
   // overhead wires with sag
   const wv = [];
   for (const [a, b] of wires) { const N = 8, sag = .25 + Math.hypot(b[0] - a[0], b[2] - a[2]) * .02; for (let k = 0; k < N; k++) { const t0 = k / N, t1 = (k + 1) / N, P = t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - Math.sin(t * Math.PI) * sag, a[2] + (b[2] - a[2]) * t]; wv.push(...P(t0), ...P(t1)) } }
@@ -476,11 +522,6 @@ export function createCity(kitRoot) {
   /* ---- landmarks: stations, malls, gates ---- */
   const at3 = (o, x, y, z) => (o.position.set(x, y, z), o);
   for (const n of nodes) {
-    if (n.st) { const g = new THREE.Group(); g.position.set(n.x + 9, 0, n.y + 9);
-      g.add(at3(new THREE.Mesh(new THREE.BoxGeometry(5, .3, 3.6), std(0x2a3036, { metalness: .5, roughness: .4 })), 0, 2.8, 0), at3(new THREE.Mesh(new THREE.BoxGeometry(4.6, 2.6, .1), std(0x0a0c10, { roughness: .1, metalness: .6 })), 0, 1.4, -1.7));
-      for (const sx of [-2.3, 2.3]) g.add(at3(new THREE.Mesh(new THREE.BoxGeometry(.15, 2.8, 3.4), std(0x3a4148, { metalness: .5 })), sx, 1.4, 0));
-      g.add(at3(new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, .25), new THREE.MeshStandardMaterial({ color: 0xff2bd6, emissive: 0xff2bd6, emissiveIntensity: 2.2 })), 0, 4.2, 1.4));
-      scene.add(g) }
     if (n.mall) { const s = new THREE.Mesh(new THREE.BoxGeometry(18, 6, .4), new THREE.MeshBasicMaterial({ map: boards })); s.position.set(n.x - 10, 16, n.y - 13); scene.add(s) }
     if (n.ex) { const g = new THREE.Group(); g.position.set(n.x, 0, n.y); const gm = std(0x2a3036, { metalness: .6, roughness: .4 }), lm = new THREE.MeshStandardMaterial({ color: 0x39ff88, emissive: 0x39ff88, emissiveIntensity: 1.8 });
       // city gate: tall enough that the CCTV camera on the same junction sees under it
@@ -627,7 +668,7 @@ export function createCity(kitRoot) {
     const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(es, .03).texture; pm.dispose(); envReady = true;
   }
   function poseCam(node) {
-    const b = camBasis(node), side = 3.5;
+    const b = camBasis(node), side = node.camSide || 3.5;
     cam.position.set(b.x + b.r[0] * side, 6.5, b.y + b.r[1] * side);
     cam.lookAt(b.x + b.f[0] * 36, 0, b.y + b.f[1] * 36); cam.updateMatrixWorld();
   }
