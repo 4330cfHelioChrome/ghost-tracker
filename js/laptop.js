@@ -1,291 +1,428 @@
-// Ghost Tracker - laptop OS ("GHOST_OS") drawn to a canvas that becomes the 3D screen texture.
-import { W, H, nodes, edges, blocks, DISTRICTS, TOOLS, TIME_LIMIT, CAM, camBasis, nearestNode, district } from './sim.js';
+// Ghost Tracker - GHOST_OS: the laptop operating system drawn on a canvas that becomes the 3D screen.
+// One app at a time (City Map, CCTV, Traffic, Metro, Ops, Intel), switched from the dock on the left.
+// CCTV pictures are not drawn here: the canvas leaves those rectangles transparent and the
+// screen shader fills them with live renders of the 3D city (see feedRects()).
+import { W, H, nodes, edges, blocks, DISTRICTS, TIME_LIMIT, CAM, camBasis, nearestNode, district, place, riverY, FEED_TIME } from './sim.js';
 
 export const SW = 1600, SH = 1000;
-export const UI = { cyan: '#00f0ff', mag: '#ff2bd6', red: '#ff3355', amber: '#ffb347', green: '#39ff88', blue: '#4da6ff', dim: '#6f8da0', txt: '#d6f4ff', bg: '#050a11', panel: '#08111b', line: 'rgba(0,240,255,.28)' };
+export const UI = { cyan: '#00f0ff', mag: '#ff2bd6', red: '#ff3355', amber: '#ffb347', green: '#39ff88', blue: '#4da6ff', dim: '#6f8da0', txt: '#d6f4ff', bg: '#050a11', panel: '#08111b', panel2: '#0b1724', line: 'rgba(0,240,255,.22)' };
 const MONO = "'Share Tech Mono', monospace", SANS = "'Rajdhani', sans-serif";
-const MX = 12, MY = 56;                      // map origin on screen
-const FX = 1024, FY = 56, TW = 277, TH = 200, GAP = 10;   // feed grid
-
-let staticMap = null;
-function buildStaticMap() {
-  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#071420'); bg.addColorStop(1, '#050c14'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
-  g.strokeStyle = 'rgba(0,240,255,.05)'; g.lineWidth = 1;
-  for (let x = 0; x < W; x += 40) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke() }
-  for (let y = 0; y < H; y += 40) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke() }
-  blocks.forEach(b => { g.fillStyle = `rgba(60,110,140,${b.shade})`; g.beginPath(); b.pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fill() });
-  const rv = x => 310 + 16 * Math.sin(x / 110) + 8 * Math.sin(x / 47);
-  g.beginPath(); g.moveTo(0, rv(0) - 24); for (let x = 0; x <= W; x += 10) g.lineTo(x, rv(x) - 24); for (let x = W; x >= 0; x -= 10) g.lineTo(x, rv(x) + 24); g.closePath();
-  g.fillStyle = 'rgba(10,50,90,.8)'; g.fill(); g.strokeStyle = 'rgba(60,160,255,.35)'; g.lineWidth = 1.5; g.stroke();
-  g.fillStyle = 'rgba(120,190,255,.3)'; g.font = '600 13px ' + SANS; g.textAlign = 'center';
-  for (let x = 120; x < W; x += 260) g.fillText('H A N   R I V E R', x, rv(x) + 4);
-  const line = (e, w, col, dash) => { const A = nodes[e.a], B = nodes[e.b]; g.lineWidth = w; g.strokeStyle = col; g.setLineDash(dash || []); g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke(); g.setLineDash([]) };
-  edges.forEach(e => { if (e.type === 'alley') line(e, 1, 'rgba(120,175,195,.45)') });
-  edges.forEach(e => { if (e.type === 'road') line(e, 2.4, 'rgba(185,225,240,.65)') });
-  edges.forEach(e => { if (e.type === 'hwy') { line(e, 5, 'rgba(255,179,71,.6)'); line(e, 1, 'rgba(40,20,0,.8)', [6, 6]) } });
-  edges.forEach(e => { if (e.type === 'subway') line(e, 1.6, 'rgba(255,43,214,.45)', [7, 5]); if (e.type === 'tunnel') line(e, 1.6, 'rgba(182,255,77,.4)', [2, 5]) });
-  g.textAlign = 'center'; g.fillStyle = 'rgba(180,220,240,.1)'; g.font = '700 40px ' + SANS;
-  DISTRICTS.forEach(d => g.fillText(d[0].split('').join(' '), d[1], d[2]));
-  nodes.forEach(n => {
-    g.fillStyle = 'rgba(200,235,250,.7)'; g.beginPath(); g.arc(n.x, n.y, 1.8, 0, 7); g.fill();
-    if (n.cam) {
-      g.strokeStyle = 'rgba(0,240,255,.85)'; g.lineWidth = 1.2; g.beginPath(); g.arc(n.x, n.y, 4.5, 0, 7); g.stroke();
-      g.beginPath(); g.moveTo(n.x, n.y); g.lineTo(n.x + Math.cos(n.heading) * 11, n.y + Math.sin(n.heading) * 11); g.stroke();
-    }
-    if (n.st) { g.strokeStyle = UI.mag; g.lineWidth = 2; g.beginPath(); g.arc(n.x, n.y, 8.5, 0, 7); g.stroke(); g.fillStyle = UI.mag; g.font = '700 11px ' + SANS; g.textAlign = 'center'; g.fillText('M', n.x, n.y + 4) }
-    if (n.mall) { g.strokeStyle = UI.amber; g.lineWidth = 1.5; g.strokeRect(n.x - 12, n.y - 12, 24, 24) }
-    if (n.tun) { g.strokeStyle = '#b6ff4d'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(n.x, n.y - 9); g.lineTo(n.x + 9, n.y); g.lineTo(n.x, n.y + 9); g.lineTo(n.x - 9, n.y); g.closePath(); g.stroke() }
-    if (n.sc) { g.fillStyle = 'rgba(57,255,136,.9)'; g.fillRect(n.x - 15, n.y + 4, 10, 10); g.fillStyle = '#04120a'; g.font = '700 10px ' + SANS; g.textAlign = 'center'; g.fillText('S', n.x - 10, n.y + 13) }
-    if (n.ex) { g.strokeStyle = UI.green; g.lineWidth = 2; g.strokeRect(n.x - 10, n.y - 10, 20, 20); g.fillStyle = UI.green; g.font = '700 10px ' + SANS; g.textAlign = 'center'; g.fillText('EXIT', n.x, n.y + 3) }
-    if (n.name) { g.fillStyle = 'rgba(214,244,255,.85)'; g.font = '600 12px ' + SANS; g.textAlign = 'center'; g.fillText(n.name.toUpperCase(), n.x, n.y + (n.ex ? (n.r === 0 ? 24 : -15) : -14)) }
-  });
-  staticMap = c;
-}
-export function resetStatic() { staticMap = null }
-
+const AX = 112, AY = 62, AW = SW - AX - 14, AH = SH - AY - 14;
+export const APPS = [
+  { key: 'map', name: 'CITY MAP', hot: '1' }, { key: 'cctv', name: 'CCTV', hot: '2' }, { key: 'traffic', name: 'TRAFFIC', hot: '3' },
+  { key: 'metro', name: 'METRO', hot: '4' }, { key: 'ops', name: 'OPS', hot: '5' }, { key: 'intel', name: 'INTEL', hot: '6' }
+];
 const fmt = s => { s = Math.max(0, Math.floor(s)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') };
-function rrect(g, x, y, w, h, fill, stroke) { g.fillStyle = fill; g.fillRect(x, y, w, h); if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1.5; g.strokeRect(x + .5, y + .5, w - 1, h - 1) } }
+const SUBLINE_B = new Set([nodes.find(n => n.name === 'Sillim').id]);
 
-/* ---------------- CCTV feed renderer ---------------- */
-function drawFeed(g, G, f, x0, y0, w, h) {
-  const cam = nodes[f.node], B = camBasis(cam), F = w * .62, CH = 20, HZ = h * .16;
-  const loc = (x, y) => { const dx = x - B.x, dy = y - B.y; return [dx * B.f[0] + dy * B.f[1], dx * B.r[0] + dy * B.r[1]] };
-  const pr = (d, l, z) => [x0 + w / 2 + F * l / d, y0 + HZ + F * (CH - z) / d];
-  g.save(); g.beginPath(); g.rect(x0, y0, w, h); g.clip();
-  const sky = g.createLinearGradient(0, y0, 0, y0 + h); sky.addColorStop(0, '#0c1a24'); sky.addColorStop(.17, '#10222c'); sky.addColorStop(.18, '#141c1f'); sky.addColorStop(1, '#1d2526');
-  g.fillStyle = sky; g.fillRect(x0, y0, w, h);
-  // roads (ground)
-  for (const e of edges) {
-    if (e.type === 'subway' || e.type === 'tunnel') continue;
-    const A = nodes[e.a], Bn = nodes[e.b];
-    if (Math.min(Math.hypot(A.x - cam.x, A.y - cam.y), Math.hypot(Bn.x - cam.x, Bn.y - cam.y)) > CAM.far + 120) continue;
-    const wd = e.type === 'alley' ? 5 : e.type === 'road' ? 10 : 15, nx = -(Bn.y - A.y) / e.len * wd / 2, ny = (Bn.x - A.x) / e.len * wd / 2;
-    g.fillStyle = e.type === 'alley' ? '#2a3236' : e.type === 'road' ? '#323c42' : '#3d3a33';
-    const S = 12;
-    for (let i = 0; i < S; i++) {
-      const t0 = i / S, t1 = (i + 1) / S, ax = A.x + (Bn.x - A.x) * t0, ay = A.y + (Bn.y - A.y) * t0, bx = A.x + (Bn.x - A.x) * t1, by = A.y + (Bn.y - A.y) * t1;
-      const q = [loc(ax + nx, ay + ny), loc(bx + nx, by + ny), loc(bx - nx, by - ny), loc(ax - nx, ay - ny)];
-      if (q.some(p => p[0] < CAM.near) || q.every(p => p[0] > CAM.far + 60)) continue;
-      g.beginPath(); q.forEach((p, k) => { const s = pr(p[0], p[1], 0); k ? g.lineTo(s[0], s[1]) : g.moveTo(s[0], s[1]) }); g.closePath(); g.fill();
-    }
-  }
-  // depth-sorted buildings + figures
-  const items = [];
+/* ======================= map rendering ======================= */
+const cache = new Map();
+function staticMap(s, bare) {
+  bare = bare || s < .6; const k = s.toFixed(3) + (bare ? 'b' : ''); if (cache.has(k)) return cache.get(k);
+  const c = document.createElement('canvas'); c.width = Math.ceil(W * s); c.height = Math.ceil(H * s);
+  const g = c.getContext('2d'); g.scale(s, s); drawStatic(g, s, bare); cache.set(k, c); return c;
+}
+export function resetStatic() { cache.clear() }
+function drawStatic(g, s, bare) {
+  const px = v => v / s;   // constant screen-pixel sizes
+  g.fillStyle = '#081420'; g.fillRect(0, 0, W, H);
+  g.strokeStyle = 'rgba(0,240,255,.04)'; g.lineWidth = px(1);
+  for (let x = 0; x <= W; x += 50) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke() }
+  for (let y = 0; y <= H; y += 50) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke() }
+  // river + riverside parks
+  const top = x => riverY(x) - 24, bot = x => riverY(x) + 24;
+  const band = (f1, f2, fill) => { g.beginPath(); g.moveTo(0, f1(0)); for (let x = 0; x <= W; x += 8) g.lineTo(x, f1(x)); for (let x = W; x >= 0; x -= 8) g.lineTo(x, f2(x)); g.closePath(); g.fillStyle = fill; g.fill() };
+  band(x => top(x) - 16, x => top(x) - 1, '#0d2a1f'); band(x => bot(x) + 1, x => bot(x) + 14, '#0d2a1f');
+  const wg = g.createLinearGradient(0, 280, 0, 340); wg.addColorStop(0, '#0b3152'); wg.addColorStop(.5, '#0a2742'); wg.addColorStop(1, '#0b3152');
+  band(top, bot, wg);
+  g.strokeStyle = 'rgba(80,190,255,.45)'; g.lineWidth = px(1.4);
+  for (const f of [top, bot]) { g.beginPath(); for (let x = 0; x <= W; x += 8) x ? g.lineTo(x, f(x)) : g.moveTo(x, f(x)); g.stroke() }
+  g.strokeStyle = 'rgba(120,200,255,.12)'; g.lineWidth = px(1);
+  for (let k = -12; k <= 12; k += 8) { g.beginPath(); for (let x = 0; x <= W; x += 8) { const y = riverY(x) + k + Math.sin(x / 13 + k) * 1.2; x ? g.lineTo(x, y) : g.moveTo(x, y) } g.stroke() }
+  // tree dots in parks
+  g.fillStyle = 'rgba(57,255,136,.18)';
+  for (let x = 6; x < W; x += 11) { g.beginPath(); g.arc(x, top(x) - 8 + Math.sin(x) * 4, px(2), 0, 7); g.fill(); g.beginPath(); g.arc(x + 5, bot(x) + 7 + Math.cos(x) * 3, px(2), 0, 7); g.fill() }
+  // buildings with drop shadow
+  for (const b of blocks) { g.fillStyle = 'rgba(0,0,0,.45)'; g.beginPath(); b.pts.forEach((p, i) => i ? g.lineTo(p[0] + 2.2, p[1] + 2.2) : g.moveTo(p[0] + 2.2, p[1] + 2.2)); g.closePath(); g.fill() }
   for (const b of blocks) {
-    const L = b.pts.map(p => loc(p[0], p[1]));
-    if (L.some(p => p[0] < CAM.near + 2)) continue;
-    const cd = L.reduce((s, p) => s + p[0], 0) / 4; if (cd > CAM.far + 80) continue;
-    if (L.every(p => Math.abs(p[1]) > p[0] * 1.1)) continue;
-    items.push({ d: cd, kind: 'b', L, b });
+    const l = 12 + b.h / 40 * 12; g.fillStyle = `hsl(208,32%,${l}%)`; g.beginPath(); b.pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(140,210,255,.16)'; g.lineWidth = px(1); g.stroke();
   }
-  const fig = (x, y, kind, col, extra) => { const [d, l] = loc(x, y); if (d < 24 || d > CAM.far + 40 || Math.abs(l) > d * 1.05) return; items.push({ d, l, kind, col, extra }) };
-  for (const n of G.npcs) fig(n.x, n.y, n.car ? 'car' : 'ped', n.col, { npc: n });
-  for (const p of G.police) fig(p.mv.x, p.mv.y, 'cop', UI.blue, {});
-  const seen = G.feedVisible(f);
-  if (seen) {
-    const v = G.v.mv, P = G.P, dis = G.disguised();
-    fig(v.x, v.y, P.mode === 'car' ? 'car' : 'ped', dis ? '#857a8c' : P.color, { villain: true, mounted: G.v.mounted, scan: G.v.scan > G.now });
+  // roads: casing then fill
+  const seg = (e, w, col) => { const A = nodes[e.a], B = nodes[e.b]; g.lineWidth = w; g.strokeStyle = col; g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke() };
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  const S = edges.filter(e => e.type === 'alley' || e.type === 'road' || e.type === 'hwy');
+  S.forEach(e => { if (e.type !== 'alley') seg(e, { road: 9, hwy: 12 }[e.type], 'rgba(0,0,0,.55)') });
+  S.forEach(e => { if (e.type === 'alley') { seg(e, 4.2, '#040a10'); seg(e, 2.6, '#2b4356') } });
+  S.forEach(e => { if (e.type === 'road') { seg(e, 7, '#0c1722'); seg(e, 5.4, '#4b6980') } });
+  S.forEach(e => { if (e.type === 'hwy') { seg(e, 10, '#1c1208'); seg(e, 8, '#b5792c') } });
+  g.setLineDash([px(6), px(6)]); S.forEach(e => { if (e.type === 'hwy') seg(e, px(1.2), 'rgba(40,22,4,.9)'); if (e.type === 'road') seg(e, px(.8), 'rgba(200,230,255,.35)') }); g.setLineDash([]);
+  // subway + tunnels (underground, faint)
+  g.setLineDash([px(7), px(5)]); edges.forEach(e => { if (e.type === 'subway') seg(e, px(1.6), 'rgba(255,43,214,.38)'); if (e.type === 'tunnel') seg(e, px(1.6), 'rgba(182,255,77,.35)') }); g.setLineDash([]);
+  // district names
+  g.textAlign = 'center'; g.fillStyle = 'rgba(200,235,255,.08)'; g.font = `700 ${px(34)}px ${SANS}`;
+  if (!bare) DISTRICTS.forEach(d => g.fillText(d[0].split('').join(' '), d[1], d[2]));
+  // static icons
+  for (const n of nodes) {
+    if (n.mall) { g.fillStyle = 'rgba(255,179,71,.18)'; g.strokeStyle = UI.amber; g.lineWidth = px(1.5); g.beginPath(); g.rect(n.x - px(11), n.y - px(11), px(22), px(22)); g.fill(); g.stroke() }
+    if (n.tun) { g.strokeStyle = '#b6ff4d'; g.lineWidth = px(1.6); g.beginPath(); g.moveTo(n.x, n.y - px(9)); g.lineTo(n.x + px(9), n.y); g.lineTo(n.x, n.y + px(9)); g.lineTo(n.x - px(9), n.y); g.closePath(); g.stroke() }
+    if (n.sc) { g.fillStyle = 'rgba(57,255,136,.9)'; g.fillRect(n.x - px(16), n.y + px(5), px(10), px(10)); g.fillStyle = '#04120a'; g.font = `700 ${px(10)}px ${SANS}`; g.textAlign = 'center'; g.fillText('S', n.x - px(11), n.y + px(14)) }
+    if (n.ex) { g.fillStyle = 'rgba(57,255,136,.15)'; g.strokeStyle = UI.green; g.lineWidth = px(2); g.beginPath(); g.rect(n.x - px(11), n.y - px(11), px(22), px(22)); g.fill(); g.stroke(); g.fillStyle = UI.green; g.font = `700 ${px(9)}px ${SANS}`; g.fillText('EXIT', n.x, n.y + px(3)) }
+    if (n.st) { g.fillStyle = '#081420'; g.strokeStyle = UI.mag; g.lineWidth = px(2.2); g.beginPath(); g.arc(n.x, n.y, px(8.5), 0, 7); g.fill(); g.stroke(); g.fillStyle = UI.mag; g.font = `700 ${px(11)}px ${SANS}`; g.textAlign = 'center'; g.fillText('M', n.x, n.y + px(4)) }
   }
-  items.sort((a, b) => b.d - a.d);
-  f.hits = [];
-  for (const it of items) {
-    if (it.kind === 'b') {
-      const { L, b } = it, base = L.map(p => pr(p[0], p[1], 0)), top = L.map(p => pr(p[0], p[1], b.h));
-      const faces = [0, 1, 2, 3].map(i => ({ i, d: (L[i][0] + L[(i + 1) % 4][0]) / 2 })).sort((a, c) => c.d - a.d);
-      for (const { i } of faces) {
-        const j = (i + 1) % 4, sh = 30 + (i % 2) * 12 + b.shade * 60;
-        g.fillStyle = `rgb(${sh * .7 | 0},${sh * .85 | 0},${sh | 0})`;
-        g.beginPath(); g.moveTo(base[i][0], base[i][1]); g.lineTo(base[j][0], base[j][1]); g.lineTo(top[j][0], top[j][1]); g.lineTo(top[i][0], top[i][1]); g.closePath(); g.fill();
-        if (b.lit > .35) { // a couple of lit windows
-          g.fillStyle = b.lit > .75 ? 'rgba(255,179,71,.75)' : 'rgba(0,240,255,.5)';
-          for (let k = 1; k <= 2; k++) { const t = k / 3, mx = base[i][0] + (base[j][0] - base[i][0]) * t, my1 = base[i][1] + (base[j][1] - base[i][1]) * t, my2 = top[i][1] + (top[j][1] - top[i][1]) * t; const sz = Math.max(1, (my1 - my2) * .12); g.fillRect(mx - sz / 2, my2 + (my1 - my2) * .3, sz, sz * 1.4) }
-        }
-      }
-      g.fillStyle = `rgb(${50 + b.shade * 80 | 0},${60 + b.shade * 90 | 0},${70 + b.shade * 100 | 0})`;
-      g.beginPath(); top.forEach((p, k) => k ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fill();
-      continue;
-    }
-    const s = F / it.d, [sx, sy] = pr(it.d, it.l, 0);
-    let rect;
-    if (it.kind === 'ped') {
-      const hh = 10 * s, ww = hh * .36;
-      if (it.extra.mounted) { g.strokeStyle = UI.green; g.lineWidth = Math.max(1, s * .5); g.beginPath(); g.moveTo(sx - ww, sy); g.lineTo(sx + ww, sy); g.lineTo(sx + ww * .8, sy - hh * .6); g.stroke() }
-      g.fillStyle = '#1c2126'; g.fillRect(sx - ww * .4, sy - hh * .42, ww * .8, hh * .42);          // legs
-      g.fillStyle = it.col; g.fillRect(sx - ww / 2, sy - hh * .82, ww, hh * .44);                 // jacket
-      g.fillStyle = '#c9a98c'; g.beginPath(); g.arc(sx, sy - hh * .9, ww * .38, 0, 7); g.fill();    // head
-      rect = [sx - ww / 2 - 2, sy - hh - 2, ww + 4, hh + 4];
-    } else {
-      const cw = 13 * s, ch = 6.5 * s;
-      g.fillStyle = it.kind === 'cop' ? '#e8eef4' : it.col; g.fillRect(sx - cw / 2, sy - ch, cw, ch * .62);
-      g.fillStyle = 'rgba(20,30,40,.9)'; g.fillRect(sx - cw * .3, sy - ch * 1.25, cw * .6, ch * .35);
-      g.fillStyle = it.kind === 'cop' ? '#e8eef4' : it.col; g.fillRect(sx - cw * .34, sy - ch * 1.32, cw * .68, ch * .1);
-      if (it.kind === 'cop') { g.fillStyle = (G.now * 4 | 0) % 2 ? UI.red : UI.blue; g.fillRect(sx - cw * .15, sy - ch * 1.5, cw * .3, ch * .2) }
-      g.fillStyle = 'rgba(255,240,200,.85)'; g.fillRect(sx - cw / 2, sy - ch * .62, cw * .08, ch * .14); g.fillRect(sx + cw * .42, sy - ch * .62, cw * .08, ch * .14);
-      rect = [sx - cw / 2 - 2, sy - ch * 1.4 - 2, cw + 4, ch * 1.4 + 4];
-    }
-    if (it.extra.villain && it.extra.scan) { g.strokeStyle = UI.mag; g.lineWidth = 2; g.strokeRect(rect[0] - 3, rect[1] - 3, rect[2] + 6, rect[3] + 6); g.fillStyle = UI.mag; g.font = '700 12px ' + MONO; g.textAlign = 'left'; g.fillText('MATCH 97%', rect[0], rect[1] - 7) }
-    if (it.kind !== 'cop') f.hits.push({ rect, kind: it.extra.villain ? 'v' : 'npc', d: it.d });
+  if (!bare) for (const n of nodes) if (n.name) { const y = n.y + (n.ex ? (n.r === 0 ? px(25) : -px(16)) : -px(15)); g.font = `600 ${px(12)}px ${SANS}`; g.textAlign = 'center'; g.lineWidth = px(3.5); g.strokeStyle = 'rgba(4,10,16,.9)'; g.strokeText(n.name.toUpperCase(), n.x, y); g.fillStyle = '#d6f4ff'; g.fillText(n.name.toUpperCase(), n.x, y) }
+  // grid refs, compass, scale bar
+  g.fillStyle = 'rgba(111,141,160,.7)'; g.font = `${px(11)}px ${MONO}`; g.textAlign = 'center';
+  for (let i = 0; i < 10; i++) g.fillText('ABCDEFGHIJ'[i], 50 + i * 100, px(12));
+  g.textAlign = 'left'; for (let j = 0; j < 6; j++) g.fillText(String(j + 1), px(4), 64 + j * 100);
+  const cx = W - px(28), cy = px(30); g.strokeStyle = 'rgba(214,244,255,.6)'; g.lineWidth = px(1.2); g.beginPath(); g.arc(cx, cy, px(14), 0, 7); g.stroke();
+  g.fillStyle = UI.red; g.beginPath(); g.moveTo(cx, cy - px(12)); g.lineTo(cx + px(4), cy); g.lineTo(cx - px(4), cy); g.fill(); g.fillStyle = '#d6f4ff'; g.font = `700 ${px(10)}px ${SANS}`; g.textAlign = 'center'; g.fillText('N', cx, cy - px(17));
+  g.fillStyle = 'rgba(214,244,255,.7)'; g.fillRect(px(14), H - px(14), 100, px(2)); g.fillRect(px(14), H - px(18), px(1.5), px(6)); g.fillRect(px(14) + 100, H - px(18), px(1.5), px(6));
+  g.font = `${px(10)}px ${MONO}`; g.textAlign = 'left'; g.fillText('100 m', px(14), H - px(20));
+}
+function camGlyph(g, n, s, col, big) {
+  const k = (big ? 1.25 : 1) / s; g.save(); g.translate(n.x, n.y); g.rotate(n.heading);
+  g.fillStyle = col; g.fillRect(-5 * k, -3.5 * k, 8 * k, 7 * k); g.beginPath(); g.moveTo(3 * k, 0); g.lineTo(8 * k, -4 * k); g.lineTo(8 * k, 4 * k); g.closePath(); g.fill(); g.restore();
+}
+// dynamic overlay, drawn in map units after translate/scale
+function overlay(g, G, s, L) {
+  const px = v => v / s, now = G.now;
+  if (L.traffic) { g.fillStyle = 'rgba(0,240,255,.75)'; for (const n of G.npcs) if (n.car) { g.beginPath(); g.arc(n.x, n.y, px(1.8), 0, 7); g.fill() } }
+  if (L.zones) for (const z of G.zones) {
+    const col = z.kind === 'traffic' ? '255,179,71' : '57,255,136';
+    g.fillStyle = `rgba(${col},.1)`; g.strokeStyle = `rgba(${col},.9)`; g.setLineDash([px(6), px(5)]); g.lineDashOffset = -now * 14; g.lineWidth = px(1.5);
+    g.beginPath(); g.arc(z.x, z.y, z.r, 0, 7); g.fill(); g.stroke(); g.setLineDash([]);
+    g.fillStyle = `rgb(${col})`; g.font = `600 ${px(12)}px ${MONO}`; g.textAlign = 'center'; g.fillText((z.kind === 'traffic' ? 'LIGHTS RED ' : 'DRONE NET ') + Math.ceil(z.until - now) + 's', z.x, z.y - z.r - px(5));
   }
-  // CCTV look: tint, scanlines, noise, text
-  g.fillStyle = 'rgba(0,255,190,.07)'; g.fillRect(x0, y0, w, h);
-  g.fillStyle = 'rgba(0,0,0,.22)'; for (let yy = y0; yy < y0 + h; yy += 3) g.fillRect(x0, yy, w, 1);
-  const age = G.now - f.start;
-  if (age < .45) { for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(255,255,255,${Math.random() * .5})`; g.fillRect(x0 + Math.random() * w, y0 + Math.random() * h, 2, 2) } }
-  const by = y0 + ((G.now * 40) % h); g.fillStyle = 'rgba(255,255,255,.04)'; g.fillRect(x0, by, w, 6);
-  const vg = g.createRadialGradient(x0 + w / 2, y0 + h / 2, h * .3, x0 + w / 2, y0 + h / 2, w * .7); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.55)'); g.fillStyle = vg; g.fillRect(x0, y0, w, h);
-  g.font = '700 13px ' + MONO; g.textAlign = 'left'; g.fillStyle = '#e6fff8'; g.fillText(cam.camId + '  ' + (cam.name || district(cam.x, cam.y)).toUpperCase(), x0 + 8, y0 + 17);
-  g.fillStyle = (G.now * 2 | 0) % 2 ? UI.red : 'rgba(255,51,85,.3)'; g.beginPath(); g.arc(x0 + w - 44, y0 + 12, 4, 0, 7); g.fill();
-  g.fillStyle = '#e6fff8'; g.textAlign = 'right'; g.fillText('REC', x0 + w - 8, y0 + 17);
-  g.textAlign = 'left'; g.font = '12px ' + MONO; g.fillStyle = 'rgba(230,255,248,.8)'; g.fillText('23:4' + (Math.floor(G.now / 60) % 10) + ':' + String(Math.floor(G.now) % 60).padStart(2, '0') + '  ' + Math.ceil(f.until - G.now) + 's LEFT', x0 + 8, y0 + h - 8);
-  const life = Math.max(0, (f.until - G.now) / 15); g.fillStyle = UI.cyan; g.fillRect(x0, y0 + h - 3, w * Math.min(1, life), 3);
-  g.restore();
-  g.strokeStyle = f.flash && G.now - f.flash.t < .6 ? (f.flash.ok ? UI.green : UI.red) : UI.line; g.lineWidth = 2; g.strokeRect(x0 + 1, y0 + 1, w - 2, h - 2);
+  if (L.cams) for (const n of nodes) if (n.cam) camGlyph(g, n, s, L.camHi ? UI.cyan : 'rgba(0,240,255,.55)', L.camHi);
+  if (L.feeds) for (const f of G.feeds) {
+    const n = nodes[f.node], B = camBasis(n), a = Math.atan(CAM.spread);
+    const gr = g.createRadialGradient(B.x, B.y, 0, B.x, B.y, CAM.far); gr.addColorStop(0, 'rgba(0,240,255,.28)'); gr.addColorStop(1, 'rgba(0,240,255,.02)');
+    g.fillStyle = gr; g.strokeStyle = 'rgba(0,240,255,.7)'; g.lineWidth = px(1.2);
+    g.beginPath(); g.moveTo(B.x, B.y); g.arc(B.x, B.y, CAM.far, n.heading - a, n.heading + a); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = UI.cyan; g.font = `700 ${px(12)}px ${MONO}`; g.textAlign = 'center'; g.fillText(n.camId, n.x, n.y + px(22));
+  }
+  if (L.tips) for (const t of G.tips) { const a = 1 - (now - t.t) / 25; g.strokeStyle = `rgba(255,179,71,${a})`; g.setLineDash([px(3), px(6)]); g.lineWidth = px(1.5); g.beginPath(); g.arc(t.x, t.y, t.r, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = `rgba(255,179,71,${a})`; g.font = `600 ${px(12)}px ${MONO}`; g.textAlign = 'center'; g.fillText('CITIZEN TIP', t.x, t.y - t.r - px(5)) }
+  if (L.locks) for (const k in G.locks) if (G.locks[k] > now) { const n = nodes[k]; g.strokeStyle = UI.red; g.lineWidth = px(3); g.beginPath(); g.arc(n.x, n.y, px(13), 0, 7); g.moveTo(n.x - px(8), n.y - px(8)); g.lineTo(n.x + px(8), n.y + px(8)); g.moveTo(n.x + px(8), n.y - px(8)); g.lineTo(n.x - px(8), n.y + px(8)); g.stroke(); g.fillStyle = UI.red; g.font = `700 ${px(12)}px ${MONO}`; g.textAlign = 'center'; g.fillText('CLOSED ' + Math.ceil(G.locks[k] - now) + 's', n.x, n.y + px(28)) }
+  if (L.spikes) for (const sp of G.spikes) { const n = nodes[sp.node]; g.fillStyle = UI.red; g.beginPath(); g.moveTo(n.x - px(10), n.y + px(6)); for (let i = 0; i < 4; i++) { g.lineTo(n.x - px(7.5) + i * px(5), n.y - px(6)); g.lineTo(n.x - px(5) + i * px(5), n.y + px(6)) } g.fill() }
+  if (L.fix && G.lastKnown) {
+    const lk = G.lastKnown, age = now - lk.t, rad = Math.min(260, 10 + age * 7);
+    g.fillStyle = 'rgba(255,51,85,.06)'; g.strokeStyle = 'rgba(255,51,85,.6)'; g.setLineDash([px(5), px(6)]); g.lineWidth = px(1.3); g.beginPath(); g.arc(lk.x, lk.y, rad, 0, 7); g.fill(); g.stroke(); g.setLineDash([]);
+    const pulse = 1 + .3 * Math.sin(now * 5); g.strokeStyle = UI.red; g.lineWidth = px(2); g.beginPath(); g.arc(lk.x, lk.y, px(8) * pulse, 0, 7); g.stroke();
+    g.beginPath(); g.moveTo(lk.x - px(5), lk.y); g.lineTo(lk.x + px(5), lk.y); g.moveTo(lk.x, lk.y - px(5)); g.lineTo(lk.x, lk.y + px(5)); g.stroke();
+    g.fillStyle = '#ff8b9c'; g.font = `600 ${px(12)}px ${MONO}`; g.textAlign = 'center'; g.fillText('LAST FIX ' + Math.floor(age) + 's', lk.x, lk.y - px(14));
+  }
+  if (L.police) for (const p of G.police) {
+    if (p.order != null) { const n = nodes[p.order]; g.strokeStyle = 'rgba(77,166,255,.75)'; g.setLineDash([px(4), px(4)]); g.lineWidth = px(1.3); g.beginPath(); g.moveTo(p.mv.x, p.mv.y); g.lineTo(n.x, n.y); g.stroke(); g.setLineDash([]); g.strokeRect(n.x - px(7), n.y - px(7), px(14), px(14)) }
+    const e = p.mv.e, ang = e ? Math.atan2(nodes[p.mv.to].y - nodes[p.mv.from].y, nodes[p.mv.to].x - nodes[p.mv.from].x) : -Math.PI / 2;
+    g.save(); g.translate(p.mv.x, p.mv.y); g.rotate(ang + Math.PI / 2); g.shadowColor = UI.blue; g.shadowBlur = 10; g.fillStyle = UI.blue; g.beginPath(); g.moveTo(0, -px(10)); g.lineTo(px(8), px(7)); g.lineTo(0, px(3)); g.lineTo(-px(8), px(7)); g.closePath(); g.fill(); g.restore();
+    g.fillStyle = '#cfe6ff'; g.font = `700 ${px(13)}px ${SANS}`; g.textAlign = 'center'; g.lineWidth = px(3); g.strokeStyle = 'rgba(4,10,16,.9)'; g.strokeText('P' + p.id, p.mv.x, p.mv.y + px(22)); g.fillText('P' + p.id, p.mv.x, p.mv.y + px(22));
+  }
+  if (L.hover) {
+    const { n, ok, r, col } = L.hover;
+    g.strokeStyle = ok ? col : '#556'; g.lineWidth = px(2.5); g.beginPath(); g.arc(n.x, n.y, px(17), 0, 7); g.stroke();
+    if (r && ok) { g.setLineDash([px(3), px(4)]); g.lineWidth = px(1.2); g.beginPath(); g.arc(n.x, n.y, r, 0, 7); g.stroke(); g.setLineDash([]) }
+  }
 }
 
-/* ---------------- laptop ---------------- */
+/* ======================= OS ======================= */
 export function createLaptop(onAction) {
   const cv = document.createElement('canvas'); cv.width = SW; cv.height = SH;
   const g = cv.getContext('2d');
-  const st = { px: -1, py: -1, buttons: [], hoverNode: null };
+  const st = { app: 'map', px: -1, py: -1, hits: [], views: [], feeds: [], main: null, seenLog: 0, flash: null, lastOpened: null, G: null };
 
-  function buttonsFor(G) {
-    const C = G.P.counter, list = TOOLS.map((t, i) => ({ key: t.key, label: t.name, sub: 'cost ' + t.cost + ' / ' + t.desc, hot: String(i + 1), cost: t.cost }));
-    list.push({ key: 'counter', label: C.name + '  x' + G.charges, sub: 'cost ' + C.cost + ' / ' + C.desc, hot: '4', cost: C.cost, counter: true });
-    list.push({ key: 'radio', label: G.radioArmed ? 'RADIO: ARMED' : 'RADIO DISPATCH', sub: 'send nearest patrol to a node', hot: 'R', cost: 0 });
-    const bw = (SW - 24 - GAP * (list.length - 1)) / list.length;
-    list.forEach((b, i) => { b.x = 12 + i * (bw + GAP); b.y = 690; b.w = bw; b.h = 82 });
-    return list;
+  /* --- primitives --- */
+  const panel = (x, y, w, h, title) => {
+    g.fillStyle = UI.panel; g.fillRect(x, y, w, h); g.strokeStyle = UI.line; g.lineWidth = 1.5; g.strokeRect(x + .5, y + .5, w - 1, h - 1);
+    g.fillStyle = UI.cyan; g.fillRect(x, y, 3, 18);
+    if (title) { g.fillStyle = UI.dim; g.font = '700 14px ' + MONO; g.textAlign = 'left'; g.fillText(title, x + 14, y + 20) }
+  };
+  const hov = (x, y, w, h) => st.px >= x && st.px <= x + w && st.py >= y && st.py <= y + h;
+  const button = (x, y, w, h, label, act, opt = {}) => {
+    const on = hov(x, y, w, h), col = opt.col || UI.cyan, dis = opt.disabled;
+    g.fillStyle = dis ? 'rgba(255,255,255,.03)' : on ? 'rgba(0,240,255,.18)' : 'rgba(0,240,255,.06)'; g.fillRect(x, y, w, h);
+    g.strokeStyle = dis ? 'rgba(255,255,255,.12)' : col; g.lineWidth = 1.5; g.strokeRect(x + .5, y + .5, w - 1, h - 1);
+    g.fillStyle = dis ? '#4a5560' : col; g.font = `700 ${opt.size || 20}px ${SANS}`; g.textAlign = 'center'; g.fillText(label, x + w / 2, y + h / 2 + (opt.size || 20) * .35);
+    if (!dis) st.hits.push({ x, y, w, h, act });
+  };
+  const wrapText = (t, x, y, maxW, lh, maxY) => { const ws = t.split(' '); let line = ''; for (const w of ws) { if (g.measureText(line + w).width > maxW && line) { if (y > maxY) return y; g.fillText(line, x, y); y += lh; line = '' } line += w + ' ' } if (y <= maxY) g.fillText(line, x, y); return y + lh };
+  // map view registered for hover/click: filter decides which nodes are clickable
+  const mapView = (G, x, y, s, layers, cfg) => {
+    g.drawImage(staticMap(s), x, y);
+    let hover = null;
+    if (cfg && hov(x, y, W * s, H * s)) {
+      const n = nearestNode((st.px - x) / s, (st.py - y) / s, null, 34 / s);
+      if (n) hover = { n, ok: cfg.filter ? cfg.filter(n) : true, r: cfg.radius || 0, col: cfg.col || UI.mag };
+    }
+    g.save(); g.beginPath(); g.rect(x, y, W * s, H * s); g.clip(); g.translate(x, y); g.scale(s, s);
+    overlay(g, G, s, { ...layers, hover }); g.restore();
+    g.strokeStyle = UI.line; g.lineWidth = 1.5; g.strokeRect(x - .5, y - .5, W * s + 1, H * s + 1);
+    if (cfg) st.views.push({ x, y, s, cfg });
+  };
+
+  function legend(x, y, w, items) {
+    panel(x, y, w, 64, 'LEGEND'); let lx = x + 16; const ly = y + 46;
+    g.font = '14px ' + MONO; g.textAlign = 'left';
+    for (const [kind, col, label] of items) {
+      g.fillStyle = col; g.strokeStyle = col; g.lineWidth = 2;
+      if (kind === 'dot') { g.beginPath(); g.arc(lx + 6, ly - 5, 5, 0, 7); g.fill() }
+      if (kind === 'ring') { g.beginPath(); g.arc(lx + 6, ly - 5, 7, 0, 7); g.stroke() }
+      if (kind === 'line') g.fillRect(lx, ly - 8, 24, 6);
+      if (kind === 'tri') { g.beginPath(); g.moveTo(lx + 6, ly - 13); g.lineTo(lx + 13, ly + 1); g.lineTo(lx - 1, ly + 1); g.fill() }
+      g.fillStyle = '#b9d6e4'; g.fillText(label, lx + (kind === 'line' ? 32 : 20), ly); lx += (kind === 'line' ? 32 : 20) + g.measureText(label).width + 28;
+    }
   }
 
-  function draw(G, sel) {
-    if (!staticMap) buildStaticMap();
-    g.fillStyle = UI.bg; g.fillRect(0, 0, SW, SH);
-    // top bar
-    g.fillStyle = '#060d16'; g.fillRect(0, 0, SW, 46); g.fillStyle = UI.line; g.fillRect(0, 46, SW, 1);
-    g.font = '700 26px ' + SANS; g.textAlign = 'left'; g.fillStyle = UI.cyan; g.fillText('GHOST', 16, 32); let bx = 16 + g.measureText('GHOST').width; g.fillStyle = UI.mag; g.fillText('_', bx, 32); bx += g.measureText('_').width; g.fillStyle = UI.cyan; g.fillText('OS', bx, 32);
-    g.font = '15px ' + MONO; g.fillStyle = UI.dim; g.fillText('SEOUL CITY GRID  //  OPERATOR LINK SECURE  //  CASE: ' + (G ? G.P.name.toUpperCase() : '---'), 160, 30);
-    if (!G) { g.fillStyle = UI.dim; g.font = '24px ' + MONO; g.textAlign = 'center'; g.fillText('AWAITING OPERATION...', SW / 2, SH / 2); return cv }
-    const left = TIME_LIMIT - G.now;
-    g.textAlign = 'right'; g.font = '700 30px ' + MONO; g.fillStyle = left < 25 && (G.now * 2 | 0) % 2 ? UI.red : UI.amber; g.fillText(fmt(left), SW - 16, 34);
+  /* --- chrome --- */
+  function topBar(G) {
+    g.fillStyle = '#060d16'; g.fillRect(0, 0, SW, 50); g.fillStyle = UI.line; g.fillRect(0, 50, SW, 1);
+    g.font = '700 26px ' + SANS; g.textAlign = 'left'; let x = 18;
+    for (const [t, c] of [['GHOST', UI.cyan], ['_', UI.mag], ['OS', UI.cyan]]) { g.fillStyle = c; g.fillText(t, x, 34); x += g.measureText(t).width }
+    const app = APPS.find(a => a.key === st.app);
+    g.fillStyle = UI.dim; g.font = '16px ' + MONO; g.fillText('/  ' + app.name, x + 14, 32);
+    if (!G) return;
+    const lk = G.lastKnown, cold = lk ? G.now - lk.t : 999, fix = cold < 6;
+    const pw = 300, pxx = SW / 2 - pw / 2; g.fillStyle = fix ? 'rgba(255,51,85,.16)' : 'rgba(255,179,71,.1)'; g.fillRect(pxx, 9, pw, 32); g.strokeStyle = fix ? UI.red : UI.amber; g.strokeRect(pxx + .5, 9.5, pw - 1, 31);
+    g.fillStyle = fix ? UI.red : UI.amber; g.font = '700 20px ' + SANS; g.textAlign = 'center'; g.fillText(fix ? '● FIX ACQUIRED' : 'NO FIX  ·  ' + (lk ? Math.floor(cold) + 's COLD' : 'NO DATA'), SW / 2, 32);
+    // bandwidth, coffee, timer
+    const bx = SW - 520; g.fillStyle = UI.dim; g.font = '12px ' + MONO; g.textAlign = 'left'; g.fillText('BANDWIDTH', bx, 20);
+    g.strokeStyle = UI.line; g.strokeRect(bx, 26, 180, 12); const eg = g.createLinearGradient(bx, 0, bx + 180, 0); eg.addColorStop(0, UI.cyan); eg.addColorStop(1, UI.green); g.fillStyle = eg; g.fillRect(bx + 1, 27, 178 * G.energy / 100, 10);
+    g.fillStyle = UI.cyan; g.font = '700 16px ' + MONO; g.fillText(String(Math.floor(G.energy)).padStart(3, ' '), bx + 188, 37);
+    g.fillStyle = UI.dim; g.font = '12px ' + MONO; g.fillText('COFFEE', bx + 236, 20);
+    for (let i = 0; i < 3; i++) { g.strokeStyle = UI.amber; g.strokeRect(bx + 236 + i * 18, 26, 12, 12); if (i < G.coffee) { g.fillStyle = UI.amber; g.fillRect(bx + 238 + i * 18, 28, 8, 8) } }
+    const left = TIME_LIMIT - G.now; g.textAlign = 'right'; g.font = '700 30px ' + MONO; g.fillStyle = left < 25 && (G.now * 2 | 0) % 2 ? UI.red : UI.amber; g.fillText(fmt(left), SW - 18, 36);
+  }
+  function glyph(key, x, y, col) {
+    g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 2.5; g.lineJoin = 'round';
+    if (key === 'map') { g.beginPath(); g.moveTo(x - 16, y - 10); g.lineTo(x - 5, y - 14); g.lineTo(x + 5, y - 10); g.lineTo(x + 16, y - 14); g.lineTo(x + 16, y + 10); g.lineTo(x + 5, y + 14); g.lineTo(x - 5, y + 10); g.lineTo(x - 16, y + 14); g.closePath(); g.stroke(); g.beginPath(); g.moveTo(x - 5, y - 14); g.lineTo(x - 5, y + 10); g.moveTo(x + 5, y - 10); g.lineTo(x + 5, y + 14); g.stroke() }
+    if (key === 'cctv') { g.save(); g.translate(x, y); g.rotate(-.3); g.strokeRect(-14, -7, 22, 13); g.beginPath(); g.moveTo(8, -3); g.lineTo(15, -7); g.lineTo(15, 7); g.lineTo(8, 3); g.stroke(); g.restore(); g.beginPath(); g.moveTo(x - 8, y + 5); g.lineTo(x - 8, y + 15); g.stroke(); g.beginPath(); g.arc(x - 4, y - 2, 2.5, 0, 7); g.fill() }
+    if (key === 'traffic') { g.strokeRect(x - 8, y - 16, 16, 32); for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(x, y - 9 + i * 9, 3.5, 0, 7); i === 0 ? g.fill() : g.stroke() } }
+    if (key === 'metro') { g.beginPath(); g.arc(x, y, 15, 0, 7); g.stroke(); g.font = '700 18px ' + SANS; g.textAlign = 'center'; g.fillText('M', x, y + 6) }
+    if (key === 'ops') { g.beginPath(); g.arc(x, y, 13, 0, 7); g.stroke(); g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); g.beginPath(); g.moveTo(x - 18, y); g.lineTo(x - 9, y); g.moveTo(x + 9, y); g.lineTo(x + 18, y); g.moveTo(x, y - 18); g.lineTo(x, y - 9); g.moveTo(x, y + 9); g.lineTo(x, y + 18); g.stroke() }
+    if (key === 'intel') { g.beginPath(); g.arc(x - 8, y + 8, 3, 0, 7); g.fill(); for (const r of [9, 16]) { g.beginPath(); g.arc(x - 8, y + 8, r, -Math.PI / 2, 0); g.stroke() } g.strokeRect(x + 2, y - 14, 14, 10) }
+  }
+  function dock(G) {
+    g.fillStyle = '#060d16'; g.fillRect(0, 51, 100, SH - 51); g.fillStyle = UI.line; g.fillRect(100, 51, 1, SH - 51);
+    APPS.forEach((a, i) => {
+      const y = 66 + i * 132, on = st.app === a.key, h = hov(0, y, 100, 120);
+      if (on) { g.fillStyle = 'rgba(0,240,255,.1)'; g.fillRect(0, y, 100, 120); g.fillStyle = UI.cyan; g.fillRect(0, y, 4, 120) } else if (h) { g.fillStyle = 'rgba(0,240,255,.05)'; g.fillRect(0, y, 100, 120) }
+      const col = on ? UI.cyan : h ? '#9fd8e8' : UI.dim; glyph(a.key, 52, y + 44, col);
+      g.fillStyle = col; g.font = '700 15px ' + SANS; g.textAlign = 'center'; g.fillText(a.key === 'ops' && G ? G.P.counter.name.split(' ')[0] : a.name, 52, y + 92);
+      g.font = '12px ' + MONO; g.fillStyle = UI.dim; g.fillText('[' + a.hot + ']', 52, y + 110);
+      let badge = 0; if (G && a.key === 'cctv') badge = G.feeds.length; if (G && a.key === 'intel') badge = Math.max(0, G.log.length - st.seenLog); if (G && a.key === 'ops') badge = G.charges;
+      if (badge) { g.fillStyle = a.key === 'intel' ? UI.red : a.key === 'ops' ? UI.mag : UI.cyan; g.beginPath(); g.arc(80, y + 18, 11, 0, 7); g.fill(); g.fillStyle = '#04080d'; g.font = '700 14px ' + MONO; g.fillText(String(Math.min(badge, 9)), 80, y + 23) }
+      st.hits.push({ x: 0, y, w: 100, h: 120, act: () => setApp(a.key) });
+    });
+  }
+  function setApp(k) { st.app = k; onAction({ type: 'app', key: k }) }
 
-    /* ---- map ---- */
-    g.save(); g.translate(MX, MY); g.drawImage(staticMap, 0, 0);
-    g.beginPath(); g.rect(0, 0, W, H); g.clip();
-    for (const z of G.zones) {
-      const col = z.kind === 'traffic' ? '255,179,71' : '57,255,136', life = z.until - G.now;
-      g.fillStyle = `rgba(${col},.12)`; g.strokeStyle = `rgba(${col},.85)`; g.setLineDash([6, 5]); g.lineDashOffset = -G.now * 14; g.lineWidth = 1.5;
-      g.beginPath(); g.arc(z.x, z.y, z.r, 0, 7); g.fill(); g.stroke(); g.setLineDash([]);
-      g.fillStyle = `rgba(${col},1)`; g.font = '600 12px ' + MONO; g.textAlign = 'center'; g.fillText((z.kind === 'traffic' ? 'LIGHTS RED ' : 'DRONE NET ') + Math.ceil(life) + 's', z.x, z.y - z.r - 4);
+  /* --- apps --- */
+  function appMap(G) {
+    const s = Math.min(AW / W, AH / H), mw = W * s, mh = H * s, x = AX, y = AY + (AH - mh) / 2;
+    mapView(G, x, y, s, { zones: 1, cams: 1, feeds: 1, tips: 1, locks: 1, spikes: 1, fix: 1, police: 1 }, { filter: () => true, col: G.radioArmed ? UI.blue : UI.cyan, onClick: n => onAction(G.radioArmed ? { type: 'dispatch', node: n } : { type: 'hint', msg: 'KEY THE WALKIE-TALKIE (R) TO SEND A PATROL' }) });
+    // floating cards
+    const cx = x + mw - 330, cy = y + 16;
+    g.fillStyle = 'rgba(6,14,22,.88)'; g.fillRect(cx, cy, 314, 190); g.strokeStyle = UI.line; g.strokeRect(cx + .5, cy + .5, 313, 189);
+    g.fillStyle = UI.dim; g.font = '700 13px ' + MONO; g.textAlign = 'left'; g.fillText('PATROL UNITS', cx + 14, cy + 22);
+    G.police.forEach((p, i) => {
+      const yy = cy + 52 + i * 44; g.fillStyle = UI.blue; g.font = '700 22px ' + SANS; g.fillText('P' + p.id, cx + 14, yy);
+      g.fillStyle = '#b9d6e4'; g.font = '14px ' + MONO;
+      const where = district(p.mv.x, p.mv.y), task = p.order != null ? 'EN ROUTE ' + place(nodes[p.order]).toUpperCase() : G.lastKnown ? 'CHASING LAST FIX' : 'HOLDING';
+      g.fillText(where, cx + 60, yy - 6); g.fillStyle = p.order != null ? UI.blue : UI.dim; g.fillText(task.slice(0, 28), cx + 60, yy + 12);
+    });
+    if (G.radioArmed) { g.fillStyle = 'rgba(77,166,255,.92)'; g.fillRect(x + mw / 2 - 300, y + 14, 600, 40); g.fillStyle = '#04080d'; g.font = '700 22px ' + SANS; g.textAlign = 'center'; g.fillText('RADIO KEYED  ·  CLICK A NODE TO SEND THE NEAREST PATROL', x + mw / 2, y + 41) }
+    else { g.fillStyle = 'rgba(6,14,22,.85)'; g.fillRect(x + 14, y + mh - 46, 520, 32); g.fillStyle = UI.dim; g.font = '14px ' + MONO; g.textAlign = 'left'; g.fillText('The suspect is never shown here. Find him in CCTV [2].', x + 26, y + mh - 25) }
+  }
+
+  function liveFeeds(G) {
+    const alive = G.feeds;
+    if (G.lastOpened && G.lastOpened !== st.lastOpened) { st.lastOpened = G.lastOpened; st.main = G.lastOpened.node }
+    let main = alive.find(f => f.node === st.main) || alive[alive.length - 1] || null;
+    if (main) st.main = main.node;
+    return { main, others: alive.filter(f => f !== main) };
+  }
+  function feedChrome(G, f, x, y, w, h, big) {
+    g.clearRect(x, y, w, h);   // the shader paints the live 3D feed here
+    st.feeds.push({ node: f.node, rect: [x, y, w, h] });
+    const n = nodes[f.node], fs = big ? 20 : 14;
+    g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(x, y, w, fs + 14);
+    g.fillStyle = '#e6fff8'; g.font = `700 ${fs}px ${MONO}`; g.textAlign = 'left'; g.fillText(n.camId + '  ' + (n.name || district(n.x, n.y)).toUpperCase(), x + 10, y + fs + 4);
+    g.fillStyle = (G.now * 2 | 0) % 2 ? UI.red : 'rgba(255,51,85,.3)'; g.beginPath(); g.arc(x + w - (big ? 64 : 48), y + (fs + 14) / 2, big ? 6 : 4, 0, 7); g.fill();
+    g.fillStyle = '#e6fff8'; g.textAlign = 'right'; g.fillText('REC', x + w - 10, y + fs + 4);
+    g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(x, y + h - fs - 12, w, fs + 12);
+    g.textAlign = 'left'; g.fillStyle = 'rgba(230,255,248,.9)'; g.font = `${fs - 2}px ${MONO}`; g.fillText('23:4' + (Math.floor(G.now / 60) % 10) + ':' + String(Math.floor(G.now) % 60).padStart(2, '0') + '  ·  ' + Math.ceil(f.until - G.now) + 's LEFT', x + 10, y + h - 9);
+    g.fillStyle = UI.cyan; g.fillRect(x, y + h - 3, w * Math.max(0, Math.min(1, (f.until - G.now) / FEED_TIME)), 3);
+    const fl = st.flash && st.flash.node === f.node && G.now - st.flash.t < .8 ? st.flash : null;
+    g.strokeStyle = fl ? (fl.ok ? UI.green : UI.red) : 'rgba(0,240,255,.45)'; g.lineWidth = fl ? 4 : 2; g.strokeRect(x + 1, y + 1, w - 2, h - 2);
+    if (fl) { g.fillStyle = fl.ok ? UI.green : UI.red; g.font = `700 ${big ? 34 : 18}px ${SANS}`; g.textAlign = 'center'; g.fillText(fl.ok ? 'TAG CONFIRMED' : 'CIVILIAN · NO MATCH', x + w / 2, y + h / 2) }
+  }
+  function appCctv(G) {
+    const lw = 440;
+    panel(AX, AY, lw, AH, 'CAMERA NETWORK');
+    mapView(G, AX + 10, AY + 32, (lw - 20) / W, { cams: 1, camHi: 1, feeds: 1, fix: 1, tips: 1, police: 1 }, { filter: n => n.cam, col: UI.mag, radius: 0, onClick: n => onAction({ type: 'cam', node: n }) });
+    let y = AY + 32 + H * (lw - 20) / W + 22;
+    g.fillStyle = UI.dim; g.font = '700 14px ' + MONO; g.textAlign = 'left'; g.fillText('LIVE FEEDS  ' + G.feeds.length + '/4', AX + 14, y); y += 12;
+    const { main, others } = liveFeeds(G);
+    for (const f of G.feeds) {
+      const n = nodes[f.node], on = main === f, h = hov(AX + 10, y, lw - 20, 52);
+      g.fillStyle = on ? 'rgba(0,240,255,.14)' : h ? 'rgba(0,240,255,.07)' : 'rgba(255,255,255,.02)'; g.fillRect(AX + 10, y, lw - 20, 52);
+      if (on) { g.fillStyle = UI.cyan; g.fillRect(AX + 10, y, 3, 52) }
+      g.fillStyle = on ? UI.cyan : '#b9d6e4'; g.font = '700 18px ' + SANS; g.fillText(n.camId + '  ' + (n.name || district(n.x, n.y)).toUpperCase(), AX + 24, y + 22);
+      g.fillStyle = 'rgba(255,255,255,.1)'; g.fillRect(AX + 24, y + 34, lw - 120, 5); g.fillStyle = UI.cyan; g.fillRect(AX + 24, y + 34, (lw - 120) * Math.max(0, (f.until - G.now) / FEED_TIME), 5);
+      g.fillStyle = UI.dim; g.font = '14px ' + MONO; g.textAlign = 'right'; g.fillText(Math.ceil(f.until - G.now) + 's', AX + lw - 22, y + 40); g.textAlign = 'left';
+      st.hits.push({ x: AX + 10, y, w: lw - 20, h: 52, act: () => { st.main = f.node } }); y += 58;
     }
-    for (const f of G.feeds) {   // camera wedges = what each live feed can see
-      const n = nodes[f.node], B = camBasis(n), a = Math.atan(CAM.spread), h0 = n.heading;
-      g.fillStyle = 'rgba(0,240,255,.13)'; g.strokeStyle = 'rgba(0,240,255,.8)'; g.lineWidth = 1.2;
-      g.beginPath(); g.moveTo(B.x, B.y); g.arc(B.x, B.y, CAM.far / Math.cos(a) * .92, h0 - a, h0 + a); g.closePath(); g.fill(); g.stroke();
-      g.fillStyle = UI.cyan; g.font = '700 12px ' + MONO; g.textAlign = 'center'; g.fillText(n.camId, n.x, n.y + 22);
+    g.fillStyle = UI.dim; g.font = '14px ' + MONO; y = Math.max(y + 10, AY + AH - 120);
+    wrapText('Click a camera on the network to hack it (15 bandwidth, 20s). Match the outfit color from the case file, then click that person on the main feed to tag them.', AX + 14, y, lw - 28, 19, AY + AH - 8);
+    // main feed + thumbnails
+    const fx = AX + lw + 14, fw = AW - lw - 14, fh = Math.round(fw * 9 / 16), tw = Math.floor((fw - 24) / 3), th = Math.round(tw * 9 / 16);
+    if (main) { feedChrome(G, main, fx, AY, fw, fh, true); st.hits.push({ x: fx, y: AY, w: fw, h: fh, act: (px, py) => onAction({ type: 'feedClick', feed: main, fx: (px - fx) / fw, fy: (py - AY) / fh }) }) }
+    else { panel(fx, AY, fw, fh); g.fillStyle = 'rgba(255,255,255,.05)'; for (let k = 0; k < 300; k++) g.fillRect(fx + Math.random() * fw, AY + Math.random() * fh, 2, 2); g.fillStyle = UI.dim; g.font = '700 30px ' + SANS; g.textAlign = 'center'; g.fillText('NO SIGNAL', fx + fw / 2, AY + fh / 2 - 6); g.font = '16px ' + MONO; g.fillText('Select a camera on the network map', fx + fw / 2, AY + fh / 2 + 24) }
+    if (main && hov(fx, AY, fw, fh)) { g.strokeStyle = UI.mag; g.lineWidth = 2; const cx = st.px, cy = st.py; g.beginPath(); g.arc(cx, cy, 18, 0, 7); g.moveTo(cx - 28, cy); g.lineTo(cx - 10, cy); g.moveTo(cx + 10, cy); g.lineTo(cx + 28, cy); g.moveTo(cx, cy - 28); g.lineTo(cx, cy - 10); g.moveTo(cx, cy + 10); g.lineTo(cx, cy + 28); g.stroke() }
+    for (let i = 0; i < 3; i++) {
+      const x = fx + i * (tw + 12), y2 = AY + fh + 12, f = others[i];
+      if (f) { feedChrome(G, f, x, y2, tw, th, false); st.hits.push({ x, y: y2, w: tw, h: th, act: () => { st.main = f.node } }) }
+      else { panel(x, y2, tw, th); g.fillStyle = '#3a4a56'; g.font = '14px ' + MONO; g.textAlign = 'center'; g.fillText('EMPTY SLOT', x + tw / 2, y2 + th / 2 + 5) }
     }
-    for (const t of G.tips) {
-      const a = 1 - (G.now - t.t) / 25; g.strokeStyle = `rgba(255,179,71,${a})`; g.setLineDash([3, 6]); g.lineWidth = 1.5; g.beginPath(); g.arc(t.x, t.y, t.r, 0, 7); g.stroke(); g.setLineDash([]);
-      g.fillStyle = `rgba(255,179,71,${a})`; g.font = '600 12px ' + MONO; g.textAlign = 'center'; g.fillText('CITIZEN TIP ' + Math.floor(G.now - t.t) + 's', t.x, t.y - t.r - 4);
-    }
-    for (const k in G.locks) if (G.locks[k] > G.now) { const n = nodes[k]; g.strokeStyle = UI.red; g.lineWidth = 3; g.beginPath(); g.arc(n.x, n.y, 13, 0, 7); g.moveTo(n.x - 9, n.y - 9); g.lineTo(n.x + 9, n.y + 9); g.moveTo(n.x + 9, n.y - 9); g.lineTo(n.x - 9, n.y + 9); g.stroke(); g.fillStyle = UI.red; g.font = '600 12px ' + MONO; g.textAlign = 'center'; g.fillText('CLOSED ' + Math.ceil(G.locks[k] - G.now) + 's', n.x, n.y + 27) }
-    for (const s of G.spikes) { const n = nodes[s.node]; g.fillStyle = UI.red; g.beginPath(); g.moveTo(n.x - 10, n.y + 6); g.lineTo(n.x - 5, n.y - 6); g.lineTo(n.x, n.y + 6); g.lineTo(n.x + 5, n.y - 6); g.lineTo(n.x + 10, n.y + 6); g.fill() }
-    if (G.lastKnown) {
-      const lk = G.lastKnown, age = G.now - lk.t, rad = Math.min(260, 10 + age * 14);
-      g.strokeStyle = 'rgba(255,51,85,.55)'; g.setLineDash([5, 6]); g.lineWidth = 1.3; g.beginPath(); g.arc(lk.x, lk.y, rad, 0, 7); g.stroke(); g.setLineDash([]);
-      g.strokeStyle = UI.red; g.lineWidth = 2; g.beginPath(); g.moveTo(lk.x - 7, lk.y - 7); g.lineTo(lk.x + 7, lk.y + 7); g.moveTo(lk.x + 7, lk.y - 7); g.lineTo(lk.x - 7, lk.y + 7); g.stroke();
-      g.fillStyle = '#ff8b9c'; g.font = '600 12px ' + MONO; g.textAlign = 'center';
-      g.fillText('LAST FIX (' + { tag: 'TAG', police: 'PATROL', scan: 'SCAN', spike: 'SPIKE' }[lk.src] + ') ' + Math.floor(age) + 's', lk.x, lk.y - 12);
-    }
-    for (const p of G.police) {
-      if (p.order != null) { const n = nodes[p.order]; g.strokeStyle = 'rgba(77,166,255,.7)'; g.setLineDash([4, 4]); g.lineWidth = 1.2; g.beginPath(); g.moveTo(p.mv.x, p.mv.y); g.lineTo(n.x, n.y); g.stroke(); g.setLineDash([]); g.strokeRect(n.x - 7, n.y - 7, 14, 14) }
-      g.save(); g.translate(p.mv.x, p.mv.y); g.shadowColor = UI.blue; g.shadowBlur = 10; g.fillStyle = UI.blue; g.beginPath(); g.moveTo(0, -9); g.lineTo(8, 7); g.lineTo(-8, 7); g.closePath(); g.fill(); g.restore();
-      g.fillStyle = '#cfe6ff'; g.font = '700 13px ' + SANS; g.textAlign = 'center'; g.fillText('P' + p.id, p.mv.x, p.mv.y + 21);
-    }
-    const mode = G.radioArmed ? 'dispatch' : sel;
-    if (st.hoverNode && mode) {
-      const n = st.hoverNode; let ok = true;
-      if (mode === 'lock') ok = n.st; if (mode === 'cctv') ok = n.cam; if (mode === 'counter' && G.P.counter.key === 'spike') ok = n.road;
-      g.strokeStyle = ok ? (mode === 'dispatch' ? UI.blue : UI.mag) : '#555'; g.lineWidth = 2.5; g.beginPath(); g.arc(n.x, n.y, 17, 0, 7); g.stroke();
-      const r = mode === 'traffic' ? 95 : (mode === 'counter' && G.P.counter.key === 'net') ? 120 : 0;
-      if (r) { g.setLineDash([3, 4]); g.lineWidth = 1; g.beginPath(); g.arc(n.x, n.y, r, 0, 7); g.stroke(); g.setLineDash([]) }
-      if (mode === 'cctv' && ok) { const B = camBasis(n), a = Math.atan(CAM.spread); g.fillStyle = 'rgba(255,43,214,.12)'; g.beginPath(); g.moveTo(B.x, B.y); g.arc(B.x, B.y, CAM.far * 1.15, n.heading - a, n.heading + a); g.closePath(); g.fill() }
+    const by = AY + fh + 12 + th + 12; panel(fx, by, fw, AY + AH - by, 'TAG LOG');
+    const tagLog = G.log.filter(l => /Tag confirmed|civilian/i.test(l.msg)).slice(0, 3);
+    g.font = '15px ' + MONO; g.textAlign = 'left';
+    tagLog.forEach((l, i) => { g.fillStyle = /civilian/i.test(l.msg) ? UI.amber : UI.green; g.fillText('[' + fmt(l.t) + '] ' + l.msg.slice(0, 110), fx + 14, by + 46 + i * 22) });
+    if (!tagLog.length) { g.fillStyle = UI.dim; g.fillText('No tags yet. Wrong tags cost 8 bandwidth.', fx + 14, by + 46) }
+  }
+  function appTraffic(G) {
+    const s = 1.08, mw = W * s;
+    mapView(G, AX, AY, s, { traffic: 1, zones: 1, police: 1, fix: 1 }, { filter: n => n.road, col: UI.amber, radius: 95, onClick: n => onAction({ type: 'traffic', node: n }) });
+    // signal heads on road junctions
+    g.save(); g.translate(AX, AY); g.scale(s, s);
+    for (const n of nodes) if (n.road) { const red = G.zones.some(z => z.kind === 'traffic' && Math.hypot(z.x - n.x, z.y - n.y) < z.r); g.fillStyle = red ? UI.red : 'rgba(57,255,136,.8)'; g.beginPath(); g.arc(n.x + 7, n.y - 7, red ? 3.4 : 2.4, 0, 7); g.fill() }
+    g.restore();
+    legend(AX, AY + H * s + 14, mw, [['dot', UI.cyan, 'Live traffic (every car, his too)'], ['dot', UI.green, 'Signal green'], ['dot', UI.red, 'Signal forced red'], ['ring', UI.amber, 'Freeze zone 95m'], ['tri', UI.blue, 'Patrol']]);
+    const px = AX + mw + 14, pw = AW - mw - 14; panel(px, AY, pw, AH, 'SIGNAL CONTROL');
+    g.textAlign = 'left'; g.fillStyle = UI.amber; g.font = '700 28px ' + SANS; g.fillText('FREEZE LIGHTS', px + 16, AY + 62);
+    g.fillStyle = '#b9d6e4'; g.font = '15px ' + MONO; let y = wrapText('Click any road junction. Every light within 95m turns red for 10s. Cars and runners on roads and highways drop to 30% speed. Alleys are not affected.', px + 16, AY + 92, pw - 32, 20, AY + 300);
+    g.fillStyle = UI.dim; g.fillText('COST 20 BANDWIDTH', px + 16, y + 6); y += 40;
+    g.fillStyle = UI.dim; g.font = '700 14px ' + MONO; g.fillText('ACTIVE CONTROLS', px + 16, y); y += 24;
+    const tz = G.zones.filter(z => z.kind === 'traffic');
+    if (!tz.length) { g.fillStyle = '#4a5a66'; g.font = '15px ' + MONO; g.fillText('none', px + 16, y); y += 24 }
+    for (const z of tz) { g.fillStyle = UI.amber; g.font = '700 18px ' + SANS; g.fillText(district(z.x, z.y), px + 16, y); g.fillStyle = 'rgba(255,255,255,.1)'; g.fillRect(px + 16, y + 8, pw - 90, 5); g.fillStyle = UI.amber; g.fillRect(px + 16, y + 8, (pw - 90) * (z.until - G.now) / 10, 5); g.font = '14px ' + MONO; g.textAlign = 'right'; g.fillText(Math.ceil(z.until - G.now) + 's', px + pw - 16, y + 14); g.textAlign = 'left'; y += 40 }
+    y += 10; g.fillStyle = UI.dim; g.font = '700 14px ' + MONO; g.fillText('TRAFFIC DENSITY', px + 16, y); y += 18;
+    const counts = {}; DISTRICTS.forEach(d => counts[d[0]] = 0); G.npcs.forEach(n => { if (n.car) counts[district(n.x, n.y)]++ });
+    const mx = Math.max(1, ...Object.values(counts));
+    for (const d of DISTRICTS) { g.fillStyle = '#b9d6e4'; g.font = '13px ' + MONO; g.fillText(d[0], px + 16, y + 12); g.fillStyle = 'rgba(0,240,255,.15)'; g.fillRect(px + 120, y + 2, pw - 150, 12); g.fillStyle = UI.cyan; g.fillRect(px + 120, y + 2, (pw - 150) * counts[d[0]] / mx, 12); y += 22 }
+  }
+  function appMetro(G) {
+    const s = 1.08, mw = W * s, mh = H * s;
+    g.globalAlpha = .3; g.drawImage(staticMap(s, true), AX, AY); g.globalAlpha = 1;
+    g.strokeStyle = UI.line; g.strokeRect(AX - .5, AY - .5, mw + 1, mh + 1);
+    g.save(); g.translate(AX, AY); g.scale(s, s);
+    const subs = edges.filter(e => e.type === 'subway');
+    for (const e of subs) { const A = nodes[e.a], B = nodes[e.b], branch = SUBLINE_B.has(e.a) || SUBLINE_B.has(e.b); g.strokeStyle = branch ? UI.cyan : UI.mag; g.lineWidth = 7; g.lineCap = 'round'; g.globalAlpha = .9; g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke() }
+    g.globalAlpha = 1;
+    subs.forEach((e, i) => { const A = nodes[e.a], B = nodes[e.b], t = (G.now * .05 + i * .37) % 1; g.fillStyle = '#ffffff'; g.beginPath(); g.arc(A.x + (B.x - A.x) * t, A.y + (B.y - A.y) * t, 4, 0, 7); g.fill() });
+    let hover = null;
+    if (hov(AX, AY, mw, mh)) { const n = nearestNode((st.px - AX) / s, (st.py - AY) / s, q => q.st, 40); if (n) hover = n }
+    for (const n of nodes) if (n.st) {
+      const locked = (G.locks[n.id] || 0) > G.now;
+      g.fillStyle = '#081420'; g.strokeStyle = locked ? UI.red : hover === n ? UI.amber : '#ffffff'; g.lineWidth = 4; g.beginPath(); g.arc(n.x, n.y, 15, 0, 7); g.fill(); g.stroke();
+      g.fillStyle = locked ? UI.red : UI.mag; g.font = '700 16px ' + SANS; g.textAlign = 'center'; g.fillText(locked ? '✕' : 'M', n.x, n.y + 6);
+      g.font = '700 15px ' + SANS; g.lineWidth = 4; g.strokeStyle = '#04080d'; g.strokeText(n.name.toUpperCase(), n.x, n.y - 24); g.fillStyle = '#ffffff'; g.fillText(n.name.toUpperCase(), n.x, n.y - 24);
+      if (locked) { g.fillStyle = UI.red; g.font = '700 13px ' + MONO; g.fillText('CLOSED ' + Math.ceil(G.locks[n.id] - G.now) + 's', n.x, n.y + 34) }
     }
     g.restore();
-    g.strokeStyle = UI.line; g.lineWidth = 1.5; g.strokeRect(MX - .5, MY - .5, W + 1, H + 1);
-    g.font = '700 14px ' + MONO; g.textAlign = 'left'; g.fillStyle = UI.cyan; g.fillText('CITY GRID', MX + 8, MY + 18);
-    if (mode) { g.fillStyle = mode === 'dispatch' ? UI.blue : UI.mag; g.textAlign = 'right'; g.fillText(mode === 'dispatch' ? 'RADIO ARMED: CLICK A NODE TO SEND THE NEAREST PATROL' : 'TOOL ARMED: CLICK A NODE  (ESC / RIGHT-CLICK CANCEL)', MX + W - 8, MY + 18) }
-
-    /* ---- feeds ---- */
-    g.font = '700 14px ' + MONO; g.textAlign = 'left'; g.fillStyle = UI.cyan; g.fillText('CCTV FEEDS  ' + G.feeds.length + '/4', FX, FY - 6 + 0);
-    for (let i = 0; i < 4; i++) {
-      const x = FX + (i % 2) * (TW + GAP), y = FY + 8 + Math.floor(i / 2) * (TH + GAP), f = G.feeds[i];
-      if (f) { f.box = [x, y, TW, TH]; drawFeed(g, G, f, x, y, TW, TH) }
-      else { rrect(g, x, y, TW, TH, '#060b10', UI.line); g.fillStyle = 'rgba(255,255,255,.05)'; for (let k = 0; k < 60; k++) g.fillRect(x + Math.random() * TW, y + Math.random() * TH, 2, 2); g.fillStyle = UI.dim; g.font = '14px ' + MONO; g.textAlign = 'center'; g.fillText('NO SIGNAL', x + TW / 2, y + TH / 2 - 4); g.font = '12px ' + MONO; g.fillText('CCTV HACK a camera node', x + TW / 2, y + TH / 2 + 16) }
+    st.views.push({ x: AX, y: AY, s, cfg: { filter: n => n.st, onClick: n => onAction({ type: 'lock', node: n }) } });
+    legend(AX, AY + mh + 14, mw, [['line', UI.mag, 'Line A'], ['line', UI.cyan, 'Line B'], ['dot', '#ffffff', 'Train'], ['ring', UI.red, 'Closed station']]);
+    const px = AX + mw + 14, pw = AW - mw - 14; panel(px, AY, pw, AH, 'STATION CONTROL');
+    g.fillStyle = UI.mag; g.font = '700 28px ' + SANS; g.textAlign = 'left'; g.fillText('CLOSE A STATION', px + 16, AY + 62);
+    g.fillStyle = '#b9d6e4'; g.font = '15px ' + MONO; let y = wrapText('Shutters down for 18s. Nobody can enter or leave. A passenger heading there turns back underground. Cost 30.', px + 16, AY + 92, pw - 32, 20, AY + 260) + 10;
+    for (const n of nodes) if (n.st) {
+      const locked = (G.locks[n.id] || 0) > G.now, bx = px + 16, bw = pw - 32;
+      button(bx, y, bw, 44, (locked ? 'CLOSED ' + Math.ceil(G.locks[n.id] - G.now) + 's  ·  ' : '') + n.name.toUpperCase(), () => onAction({ type: 'lock', node: n }), { col: locked ? UI.red : UI.mag, size: 18, disabled: locked });
+      y += 52;
     }
-    /* ---- radio log ---- */
-    const LY = FY + 8 + 2 * (TH + GAP);
-    rrect(g, FX, LY, 2 * TW + GAP, 676 - LY, UI.panel, UI.line);
-    g.fillStyle = UI.dim; g.font = '700 13px ' + MONO; g.textAlign = 'left'; g.fillText('RADIO / INTEL LOG', FX + 10, LY + 18);
-    g.font = '13px ' + MONO; let yy = LY + 38;
+  }
+  function appOps(G) {
+    const C = G.P.counter, lw = 440;
+    panel(AX, AY, lw, AH, 'SPECIAL OPS');
+    g.fillStyle = UI.mag; g.font = '700 36px ' + SANS; g.textAlign = 'left'; g.fillText(C.name, AX + 18, AY + 72);
+    g.fillStyle = '#b9d6e4'; g.font = '16px ' + MONO; let y = wrapText(C.desc + '. Built for ' + G.P.name + ': ' + G.P.trait, AX + 18, AY + 106, lw - 36, 22, AY + 260) + 10;
+    g.fillStyle = UI.dim; g.font = '700 14px ' + MONO; g.fillText('CHARGES', AX + 18, y); for (let i = 0; i < 2; i++) { g.strokeStyle = UI.mag; g.lineWidth = 2; g.strokeRect(AX + 110 + i * 30, y - 15, 20, 20); if (i < G.charges) { g.fillStyle = UI.mag; g.fillRect(AX + 114 + i * 30, y - 11, 12, 12) } }
+    g.fillStyle = UI.dim; g.fillText('COST ' + C.cost, AX + 190, y); y += 40;
+    g.fillStyle = UI.dim; g.fillText('ACTIVE EFFECTS', AX + 18, y); y += 26; g.font = '16px ' + MONO;
+    const fx = []; if (G.v.scan > G.now) fx.push(['SCAN SWEEP', G.v.scan - G.now]); if (G.v.mountLock > G.now) fx.push(['SCOOTERS LOCKED', G.v.mountLock - G.now]);
+    G.zones.filter(z => z.kind === 'net').forEach(z => fx.push(['NET ' + district(z.x, z.y), z.until - G.now])); G.spikes.forEach(s => fx.push(['SPIKES ' + place(nodes[s.node]).toUpperCase(), s.until - G.now]));
+    if (!fx.length) { g.fillStyle = '#4a5a66'; g.fillText('none', AX + 18, y) }
+    fx.forEach(([t, r]) => { g.fillStyle = UI.green; g.fillText(t.slice(0, 26), AX + 18, y); g.textAlign = 'right'; g.fillText(Math.ceil(r) + 's', AX + lw - 18, y); g.textAlign = 'left'; y += 24 });
+    const rx = AX + lw + 14, rw = AW - lw - 14;
+    if (C.node) {
+      const s = Math.min(rw / W, (AH - 40) / H);
+      mapView(G, rx, AY, s, { zones: 1, spikes: 1, police: 1, fix: 1, tips: 1 }, { filter: n => C.key === 'spike' ? n.road : true, col: UI.mag, radius: C.key === 'net' ? 120 : 0, onClick: n => onAction({ type: 'counter', node: n }) });
+      g.fillStyle = UI.dim; g.font = '15px ' + MONO; g.textAlign = 'left'; g.fillText(C.key === 'spike' ? 'Click a road junction ahead of the car to lay the strip.' : 'Click a node to drop the drone net over its alleys.', rx, AY + H * s + 28);
+    } else {
+      panel(rx, AY, rw, AH);
+      const cx = rx + rw / 2, cy = AY + AH / 2 - 40;
+      for (let r = 60; r < 260; r += 50) { g.strokeStyle = `rgba(255,43,214,${.35 - r / 900})`; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, r + (G.now * 30) % 50, 0, 7); g.stroke() }
+      glyph('ops', cx, cy, UI.mag);
+      button(cx - 200, cy + 150, 400, 70, G.charges > 0 ? 'DEPLOY ' + C.name : 'NO CHARGES LEFT', () => onAction({ type: 'counter' }), { col: UI.mag, size: 28, disabled: G.charges <= 0 || G.energy < C.cost });
+      g.fillStyle = UI.dim; g.font = '15px ' + MONO; g.textAlign = 'center'; g.fillText(C.key === 'lock' ? 'Every shared scooter in the city refuses to unlock for 25s.' : 'Works citywide. Use it when he goes dark.', cx, cy + 260);
+    }
+  }
+  function appIntel(G) {
+    st.seenLog = G.log.length;
+    const lw = 920; panel(AX, AY, lw, AH, 'RADIO & INTEL LOG');
+    let y = AY + 54; g.textAlign = 'left';
     for (const l of G.log) {
       const col = { w: UI.amber, b: UI.red, g: UI.green, c: UI.cyan }[l.cls] || '#b9d6e4';
-      const words = ('[' + fmt(l.t) + '] ' + l.who + ': ' + l.msg).split(' '); let line = '';
-      const lines = []; for (const wd of words) { if (g.measureText(line + wd).width > 2 * TW - 14) { lines.push(line); line = '' } line += wd + ' ' } lines.push(line);
-      g.fillStyle = col; for (const ln of lines) { if (yy > 668) break; g.fillText(ln, FX + 10, yy); yy += 16 }
-      if (yy > 668) break; yy += 3;
+      g.fillStyle = UI.dim; g.font = '15px ' + MONO; g.fillText(fmt(l.t), AX + 16, y);
+      g.fillStyle = col; g.font = '700 17px ' + SANS; g.fillText(l.who, AX + 80, y);
+      g.fillStyle = '#d6f4ff'; g.font = '15px ' + MONO; y = wrapText(l.msg, AX + 170, y, lw - 190, 20, AY + AH - 14) + 8;
+      if (y > AY + AH - 14) break;
     }
-    /* ---- tool buttons ---- */
-    st.buttons = buttonsFor(G);
-    for (const b of st.buttons) {
-      const active = b.key === 'radio' ? G.radioArmed : sel === b.key, off = G.energy < b.cost || (b.counter && G.charges <= 0);
-      const hov = st.px >= b.x && st.px <= b.x + b.w && st.py >= b.y && st.py <= b.y + b.h;
-      const accent = b.key === 'radio' ? UI.blue : UI.mag;
-      rrect(g, b.x, b.y, b.w, b.h, active ? (b.key === 'radio' ? 'rgba(77,166,255,.2)' : 'rgba(255,43,214,.16)') : hov ? 'rgba(0,240,255,.12)' : 'rgba(0,240,255,.04)', active ? accent : UI.line);
-      g.globalAlpha = off ? .4 : 1;
-      g.fillStyle = active ? accent : UI.cyan; g.font = '700 22px ' + SANS; g.textAlign = 'left'; g.fillText(b.label, b.x + 14, b.y + 34);
-      g.fillStyle = UI.dim; g.font = '13px ' + MONO; let sub = b.sub; while (g.measureText(sub).width > b.w - 24 && sub.length > 4) sub = sub.slice(0, -2); if (sub !== b.sub) sub = sub.slice(0, -1) + '…'; g.fillText(sub, b.x + 14, b.y + 60);
-      g.textAlign = 'right'; g.fillText('[' + b.hot + ']', b.x + b.w - 10, b.y + 22); g.globalAlpha = 1;
-    }
-    /* ---- status strip ---- */
-    rrect(g, 12, 786, SW - 24, 200, UI.panel, UI.line);
-    g.textAlign = 'left'; g.fillStyle = UI.dim; g.font = '700 14px ' + MONO; g.fillText('BANDWIDTH', 32, 818);
-    g.strokeStyle = UI.line; g.strokeRect(32, 828, 420, 22);
-    const eg = g.createLinearGradient(32, 0, 452, 0); eg.addColorStop(0, UI.cyan); eg.addColorStop(1, UI.green); g.fillStyle = eg; g.fillRect(34, 830, 416 * G.energy / 100, 18);
-    g.fillStyle = UI.cyan; g.font = '700 18px ' + MONO; g.fillText(Math.floor(G.energy) + ' / 100', 32, 876);
-    g.fillStyle = UI.dim; g.font = '14px ' + MONO; g.fillText('COFFEE  ' + '■ '.repeat(G.coffee) + '□ '.repeat(3 - G.coffee) + '  (+35 per sip, C)', 32, 906);
-    g.fillText('Tag the suspect by clicking him on a feed.', 32, 940); g.fillText('Wrong tag costs 8 bandwidth.', 32, 962);
-    const lk = G.lastKnown, cold = lk ? G.now - lk.t : 999;
-    g.fillStyle = UI.dim; g.font = '700 14px ' + MONO; g.fillText('TARGET STATUS', 520, 818);
-    g.font = '700 34px ' + SANS; g.fillStyle = cold < 6 ? UI.red : UI.amber;
-    g.fillText(cold < 6 ? 'FIX ACQUIRED' : 'NO FIX  ' + (lk ? Math.floor(cold) + 's' : ''), 520, 856);
-    g.font = '15px ' + MONO; g.fillStyle = '#b9d6e4';
-    g.fillText('Last fix: ' + (lk ? district(lk.x, lk.y) + ' via ' + { tag: 'your tag', police: 'patrol eyes', scan: 'scanner', spike: 'spike strip' }[lk.src] : 'none'), 520, 886);
-    g.fillText('Patrols chase the last fix. Radio orders override.', 520, 910);
-    g.fillText('Suspect profile is on the case file next to the laptop (F).', 520, 934);
-    g.fillText('Escape gates: GIMPO / NAMYANGJU / INCHEON / HANAM', 520, 958);
-    g.textAlign = 'right'; g.fillStyle = UI.dim; g.font = '700 14px ' + MONO; g.fillText('TIME TO LOSE HIM', SW - 32, 818);
-    g.font = '700 74px ' + MONO; g.fillStyle = left < 25 ? UI.red : UI.amber; g.fillText(fmt(left), SW - 32, 890);
-    g.font = '14px ' + MONO; g.fillStyle = UI.dim; g.fillText('ESC: lean back   P: pause', SW - 32, 940);
-    if (G.paused) { g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, 0, SW, SH); g.fillStyle = UI.amber; g.font = '700 60px ' + SANS; g.textAlign = 'center'; g.fillText('P A U S E D', SW / 2, SH / 2) }
-    return cv;
+    const rx = AX + lw + 14, rw = AW - lw - 14; panel(rx, AY, rw, 210, 'LAST FIX');
+    const lk = G.lastKnown;
+    g.fillStyle = lk ? UI.red : UI.dim; g.font = '700 30px ' + SANS; g.fillText(lk ? district(lk.x, lk.y) : 'NONE', rx + 16, AY + 70);
+    g.fillStyle = '#b9d6e4'; g.font = '15px ' + MONO; if (lk) { g.fillText('source: ' + { tag: 'your CCTV tag', police: 'patrol eyes', scan: 'scanner', spike: 'spike strip' }[lk.src], rx + 16, AY + 102); g.fillText(Math.floor(G.now - lk.t) + 's ago', rx + 16, AY + 126) }
+    g.fillText('Patrols drive to the last fix', rx + 16, AY + 170); g.fillText('unless you radio new orders.', rx + 16, AY + 192);
+    panel(rx, AY + 224, rw, AH - 224, 'CITIZEN TIPS');
+    y = AY + 270; if (!G.tips.length) { g.fillStyle = '#4a5a66'; g.fillText('No fresh tips.', rx + 16, y) }
+    for (const t of G.tips) { g.fillStyle = UI.amber; g.font = '700 20px ' + SANS; g.fillText(district(t.x, t.y), rx + 16, y); g.fillStyle = UI.dim; g.font = '14px ' + MONO; g.fillText(Math.floor(G.now - t.t) + 's ago · ±110m', rx + 16, y + 20); y += 52 }
   }
 
-  function pointer(px, py) {
-    st.px = px; st.py = py;
-    if (px >= MX && px <= MX + W && py >= MY && py <= MY + H) st.hoverNode = nearestNode(px - MX, py - MY, null, 40); else st.hoverNode = null;
+  /* --- frame --- */
+  function draw(G) {
+    st.G = G; st.hits = []; st.views = []; st.feeds = [];
+    g.globalAlpha = 1; g.fillStyle = UI.bg; g.fillRect(0, 0, SW, SH);
+    topBar(G); dock(G);
+    if (!G) { g.fillStyle = UI.dim; g.font = '24px ' + MONO; g.textAlign = 'center'; g.fillText('AWAITING OPERATION...', SW / 2 + 50, SH / 2); return cv }
+    ({ map: appMap, cctv: appCctv, traffic: appTraffic, metro: appMetro, ops: appOps, intel: appIntel })[st.app](G);
+    const l = G.log[0];
+    if (l && G.now - l.t < 5 && st.app !== 'intel') {   // radio notification
+      const col = { w: UI.amber, b: UI.red, g: UI.green, c: UI.cyan }[l.cls] || UI.blue, nw = 520, nx = SW - 14 - nw, ny = AY + 8;
+      g.font = '15px ' + MONO; const lines = []; let line = ''; for (const w of l.msg.split(' ')) { if (g.measureText(line + w).width > nw - 32 && line) { lines.push(line); line = '' } line += w + ' ' } lines.push(line);
+      const nh = 44 + Math.min(4, lines.length) * 20, a = Math.min(1, (5 - (G.now - l.t)) * 2);
+      g.globalAlpha = a; g.fillStyle = 'rgba(4,10,16,.94)'; g.fillRect(nx, ny, nw, nh); g.fillStyle = col; g.fillRect(nx, ny, 4, nh); g.strokeStyle = col; g.lineWidth = 1; g.strokeRect(nx + .5, ny + .5, nw - 1, nh - 1);
+      g.fillStyle = col; g.font = '700 17px ' + SANS; g.textAlign = 'left'; g.fillText('RADIO · ' + l.who, nx + 16, ny + 24);
+      g.fillStyle = '#d6f4ff'; g.font = '15px ' + MONO; lines.slice(0, 4).forEach((t, i) => g.fillText(t, nx + 16, ny + 46 + i * 20)); g.globalAlpha = 1;
+    }
+    if (G.paused) { g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(0, 0, SW, SH); g.fillStyle = UI.amber; g.font = '700 60px ' + SANS; g.textAlign = 'center'; g.fillText('P A U S E D', SW / 2, SH / 2) }
+    return cv;
   }
+  function pointer(px, py) { st.px = px; st.py = py }
   function click(G, px, py) {
     if (!G || !G.running) return;
-    for (const b of st.buttons) if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) return onAction({ type: 'tool', key: b.key });
-    if (px >= MX && px <= MX + W && py >= MY && py <= MY + H) { const n = nearestNode(px - MX, py - MY, null, 40); if (n) onAction({ type: 'node', node: n }); return }
-    for (const f of G.feeds) {
-      if (!f.box) continue; const [x, y, w, h] = f.box;
-      if (px < x || px > x + w || py < y || py > y + h) continue;
-      let hit = null; for (let i = f.hits.length - 1; i >= 0; i--) { const r = f.hits[i].rect; if (px >= r[0] - 3 && px <= r[0] + r[2] + 3 && py >= r[1] - 3 && py <= r[1] + r[3] + 3) { hit = f.hits[i]; break } }
-      if (hit) { f.flash = { t: G.now, ok: hit.kind === 'v' }; onAction({ type: 'tag', feed: f, hit }) }
-      return;
+    for (const h of st.hits) if (px >= h.x && px <= h.x + h.w && py >= h.y && py <= h.y + h.h) return h.act(px, py);
+    for (const v of st.views) {
+      if (px < v.x || px > v.x + W * v.s || py < v.y || py > v.y + H * v.s) continue;
+      const n = nearestNode((px - v.x) / v.s, (py - v.y) / v.s, null, 34 / v.s);
+      if (!n) return;
+      if (v.cfg.filter && !v.cfg.filter(n)) return onAction({ type: 'hint', msg: 'NOT A VALID TARGET FOR THIS APP' });
+      return v.cfg.onClick(n);
     }
   }
-  return { canvas: cv, draw, pointer, click, get hoverNode() { return st.hoverNode } };
+  return {
+    canvas: cv, draw, pointer, click, setApp, get app() { return st.app },
+    feedRects: () => st.feeds,
+    flash: (node, ok, t) => { st.flash = { node, ok, t } },
+    reset: () => { st.app = 'cctv'; st.main = null; st.seenLog = 0; st.lastOpened = null }
+  };
 }
