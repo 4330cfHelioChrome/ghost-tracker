@@ -9,7 +9,7 @@ for (let v = 0; v < S.VILLAINS.length; v++) {
     const G = S.createGame(v, d, hooks);
     let i = 0;
     try {
-      while (G.running && i < 20 * S.TIME_LIMIT) {
+      while (G.running && i < 20 * 900) {
         G.step(0.05); i++;
         if (i % 40 === 0) {   // poke every tool so their code paths run
           const n = S.nodes[(i / 40) % S.nodes.length | 0];
@@ -22,8 +22,10 @@ for (let v = 0; v < S.VILLAINS.length; v++) {
     } catch (e) { failures++; console.error(`FAIL ${S.VILLAINS[v].id} ${S.DIFFS[d].n}: ${e.stack}`) }
   }
 }
-const model = JSON.parse(readFileSync(new URL('../assets/room.json', import.meta.url)));
-const glb = Buffer.from(model.glb, 'base64');
-if (glb.toString('ascii', 0, 4) !== 'glTF') { failures++; console.error('FAIL assets/room.json does not hold a GLB') }
-else console.log(`ok   assets/room.json (${glb.length} byte GLB)`);
+for (const f of ['room.json', 'street.json']) {
+  const model = JSON.parse(readFileSync(new URL('../assets/' + f, import.meta.url)));
+  const glb = Buffer.from(model.glb, 'base64');
+  if (glb.toString('ascii', 0, 4) !== 'glTF') { failures++; console.error(`FAIL assets/${f} does not hold a GLB`) }
+  else console.log(`ok   assets/${f} (${glb.length} byte GLB)`);
+}
 if (failures) { console.error(failures + ' failure(s)'); process.exit(1) }
