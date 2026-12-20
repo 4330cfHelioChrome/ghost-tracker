@@ -1,0 +1,277 @@
+// Ghost Tracker - 3D safehouse: loads the Blender bundle, wires the laptop, coffee, radio and case file.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { VILLAINS, DIFFS, createGame } from './sim.js';
+import { createLaptop, resetStatic, SW, SH } from './laptop.js';
+import { createCaseFile, createRadioLCD } from './props.js';
+
+const $ = id => document.getElementById(id);
+let G = null, sel = null, selV = 0, selD = 1, mode = 'room', radioMsg = { who: '', msg: '' };
+
+/* ---------- renderer / scene ---------- */
+const stage = $('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .95; renderer.outputColorSpace = THREE.SRGBColorSpace;
+stage.prepend(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#04070c'); scene.fog = new THREE.Fog('#04070c', 9, 26);
+const camera = new THREE.PerspectiveCamera(52, 1, .02, 60);
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), .5, .45, .9); composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+scene.add(new THREE.HemisphereLight(0x3a4a70, 0x0a0806, .55));
+const spot = new THREE.SpotLight(0xffb070, 3.2, 4, .95, .7, 1.6); spot.position.set(0, 1.66, -.25); spot.target.position.set(0, .75, -.12);
+spot.castShadow = true; spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -.0015; scene.add(spot, spot.target);
+const lampLight = new THREE.PointLight(0xffa050, .9, 2.2, 1.6); lampLight.position.set(.58, 1.08, -.14); scene.add(lampLight);
+const screenGlow = new THREE.PointLight(0x55e0ff, .9, 1.6, 1.5); screenGlow.position.set(0, .9, .05); scene.add(screenGlow);
+const neonM = new THREE.PointLight(0xff2bd6, 2.5, 3.5, 1.5); neonM.position.set(-2.0, 1.6, -.5); scene.add(neonM);
+const neonC = new THREE.PointLight(0x00f0ff, 1.6, 3, 1.5); neonC.position.set(-2.0, 1.95, -.5); scene.add(neonC);
+const moon = new THREE.DirectionalLight(0x6080c0, .45); moon.position.set(2, 4, -8); scene.add(moon);
+const radioLight = new THREE.PointLight(0xff3355, 0, .6, 2); scene.add(radioLight);
+
+/* ---------- canvases → textures ---------- */
+const laptop = createLaptop(onLaptopAction), caseFile = createCaseFile(), lcd = createRadioLCD();
+const tex = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t };
+const laptopTex = tex(laptop.canvas), fileTex = tex(caseFile.canvas), lcdTex = tex(lcd.canvas);
+
+/* ---------- load the Blender object bundle ---------- */
+const O = {}; const interact = [];
+const hoverMats = new Map();
+fetch('assets/room.json').then(r => r.json()).then(j => {
+  const bin = atob(j.glb), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  new GLTFLoader().parse(buf.buffer, '', onModel, err => { $('loading').textContent = 'FAILED TO LOAD 3D SCENE: ' + err.message });
+}).catch(err => { $('loading').textContent = 'FAILED TO LOAD 3D SCENE: ' + err.message });
+function onModel(gltf) {
+  const root = gltf.scene; scene.add(root);
+  root.traverse(o => {
+    O[o.name] = o;
+    if (o.isMesh) {
+      const city = /^(Bldg|Lit|Moon)/.test(o.name);
+      o.castShadow = !city && !/Glass|Neon|Ceiling|Wall|Floor/.test(o.name); o.receiveShadow = !city;
+      if (o.material.name === 'M_Glass') { o.material.transparent = true; o.material.depthWrite = false; o.castShadow = false }
+    }
+  });
+  O.LaptopScreen.material = new THREE.MeshBasicMaterial({ map: laptopTex, toneMapped: false });
+  O.CaseFilePaper.material = new THREE.MeshStandardMaterial({ map: fileTex, color: 0xa8a8a8, roughness: 1, emissive: 0xffffff, emissiveMap: fileTex, emissiveIntensity: .12 });
+  O.RadioLCD.material = new THREE.MeshBasicMaterial({ map: lcdTex, toneMapped: false });
+  O.RadioLED.material = O.RadioLED.material.clone();
+  for (const [grp, act, label] of [['GRP_Laptop', 'laptop', 'LAPTOP  ·  jack in (Space)'], ['GRP_Mug', 'coffee', 'COFFEE  ·  sip for bandwidth (C)'], ['GRP_Radio', 'radio', 'WALKIE-TALKIE  ·  dispatch a patrol (R)'], ['GRP_CaseFile', 'file', 'CASE FILE  ·  read the dossier (F)']]) {
+    const g = O[grp]; g.userData = { act, label, home: g.position.clone(), homeQ: g.quaternion.clone() }; interact.push(g);
+    g.traverse(m => { if (m.isMesh && m !== O.LaptopScreen && m !== O.RadioLCD && m !== O.CaseFilePaper) { m.material = m.material.clone(); hoverMats.set(m, grp) } });
+  }
+  O.coffeeY = O.Coffee.position.y;
+  scene.updateMatrixWorld(true);
+  computeViews(); setView('room', true);
+  $('loading').classList.add('hide');
+  caseFile.draw(null); fileTex.needsUpdate = true;
+}
+
+/* ---------- camera views ---------- */
+const views = {};
+function planeView(mesh, w, h, margin) {
+  const pos = mesh.geometry.attributes.position, uv = mesh.geometry.attributes.uv, wp = [], wuv = [];
+  for (let i = 0; i < pos.count; i++) { wp.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld)); wuv.push([uv.getX(i), uv.getY(i)]) }
+  const center = wp.reduce((a, b) => a.add(b), new THREE.Vector3()).multiplyScalar(1 / wp.length);
+  const iTop = wuv.findIndex(u => u[1] < .5 && u[0] < .5), iBot = wuv.findIndex(u => u[1] > .5 && u[0] < .5);   // glTF v=0 is the top edge
+  const up = wp[iTop].clone().sub(wp[iBot]).normalize();
+  const n = new THREE.Vector3().subVectors(wp[1], wp[0]).cross(new THREE.Vector3().subVectors(wp[2], wp[0])).normalize();
+  if (n.dot(new THREE.Vector3(0, 1.2, .8).sub(center)) < 0) n.negate();
+  return { center, up, n, w, h, margin };
+}
+function computeViews() {
+  views.room = { pos: new THREE.Vector3(0, 1.22, .8), look: new THREE.Vector3(0, .86, -.12), up: new THREE.Vector3(0, 1, 0) };
+  views.laptop = planeView(O.LaptopScreen, .32, .2, 1.03);
+  views.file = planeView(O.CaseFilePaper, .21, .294, 1.08);
+}
+const tw = { t: 1, fromP: new THREE.Vector3(), fromQ: new THREE.Quaternion(), toP: new THREE.Vector3(), toQ: new THREE.Quaternion() };
+function targetFor(name) {
+  const v = views[name], m = new THREE.Matrix4();
+  if (name === 'room') { m.lookAt(v.pos, v.look, v.up); return { p: v.pos.clone(), q: new THREE.Quaternion().setFromRotationMatrix(m) } }
+  const fov = THREE.MathUtils.degToRad(camera.fov) / 2, d = Math.max((v.h / 2) / Math.tan(fov), (v.w / 2) / (Math.tan(fov) * camera.aspect)) * v.margin;
+  const p = v.center.clone().addScaledVector(v.n, d); m.lookAt(p, v.center, v.up);
+  return { p, q: new THREE.Quaternion().setFromRotationMatrix(m) };
+}
+function setView(name, instant) {
+  mode = name; const T = targetFor(name);
+  tw.fromP.copy(camera.position); tw.fromQ.copy(camera.quaternion); tw.toP.copy(T.p); tw.toQ.copy(T.q); tw.t = instant ? 1 : 0;
+  if (instant) { camera.position.copy(T.p); camera.quaternion.copy(T.q) }
+  $('back').classList.toggle('hide', name === 'room'); $('hud').classList.toggle('hide', name !== 'room'); $('hint').classList.toggle('hide', name !== 'room' || !G);
+  bloom.strength = name === 'laptop' ? .15 : .5;
+}
+
+/* ---------- animations ---------- */
+const anims = [];
+function animate(obj, dur, fn, done) { anims.push({ obj, t: 0, dur, fn, done }) }
+function sipCoffee() {
+  if (!G || !G.running) return;
+  const mug = O.GRP_Mug; if (mug.userData.busy) return;
+  if (!G.drinkCoffee()) return;
+  mug.userData.busy = true; const home = mug.userData.home.clone(), homeQ = mug.userData.homeQ.clone();
+  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), down = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.quaternion);
+  const near = camera.position.clone().addScaledVector(fwd, .3).addScaledVector(down, .1);
+  const tilt = new THREE.Quaternion().setFromEuler(new THREE.Euler(.55, 0, 0)).premultiply(homeQ);
+  animate(mug, 1.6, k => {
+    const a = k < .4 ? k / .4 : k > .7 ? (1 - k) / .3 : 1, e = a * a * (3 - 2 * a);
+    mug.position.lerpVectors(home, near, e); mug.quaternion.slerpQuaternions(homeQ, tilt, e);
+    if (k > .5) { const lvl = G.coffee; O.Coffee.position.y = O.coffeeY - (3 - lvl) * .024; O.Coffee.visible = lvl > 0 }
+  }, () => { mug.userData.busy = false });
+  say('YOU', '*sip* ... okay. Focus.', 'g');
+}
+function setRadio(on) {
+  if (!G || !G.running) return;
+  G.radioArmed = on; const r = O.GRP_Radio, home = r.userData.home.clone(), homeQ = r.userData.homeQ.clone();
+  const up = home.clone().add(new THREE.Vector3(0, .05, .06)), upQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.5, .35, 0)).premultiply(homeQ);
+  const s0 = r.position.clone(), q0 = r.quaternion.clone();
+  animate(r, .35, k => { const e = k * k * (3 - 2 * k); r.position.lerpVectors(s0, on ? up : home, e); r.quaternion.slerpQuaternions(q0, on ? upQ : homeQ, e) });
+  beep(on ? 880 : 440, .08);
+  if (on && mode !== 'laptop') setTimeout(() => G && G.radioArmed && setView('laptop'), 380);
+}
+
+/* ---------- audio (radio squelch) ---------- */
+let actx = null;
+function beep(f, d) { try { actx = actx || new AudioContext(); const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = f; o.type = 'square'; g.gain.value = .03; o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + d) } catch (e) {} }
+function squelch() { try { actx = actx || new AudioContext(); const len = actx.sampleRate * .12, b = actx.createBuffer(1, len, actx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len); const s = actx.createBufferSource(), g = actx.createGain(); g.gain.value = .05; s.buffer = b; s.connect(g).connect(actx.destination); s.start() } catch (e) {} }
+
+/* ---------- HUD helpers ---------- */
+let toastT = 0, subT = 0, ledT = 0;
+function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 1500) }
+function say(who, msg, cls) {
+  const s = $('subs'); s.innerHTML = '<b class="' + (cls || '') + '">' + who + '</b> ' + msg; s.classList.add('on');
+  clearTimeout(subT); subT = setTimeout(() => s.classList.remove('on'), 5200);
+}
+const hooks = {
+  toast,
+  onRadio(who, msg, cls) { radioMsg = { who, msg }; ledT = performance.now() + 900; if (who !== 'YOU') squelch(); say(who, msg, cls) },
+  onTag(ok) { beep(ok ? 1200 : 200, ok ? .12 : .25) },
+  onEnd(r) {
+    sel = null; G.radioArmed = false;
+    let best = 0; try { const k = 'gt3d-best-' + G.P.id + '-' + selD; best = +localStorage.getItem(k) || 0; if (r.win && r.score > best) { best = r.score; localStorage.setItem(k, best) } } catch (e) {}
+    setTimeout(() => {
+      setView('room');
+      const h = $('endTitle'); h.textContent = r.win ? 'SUSPECT APPREHENDED' : 'SUSPECT ESCAPED'; h.className = r.win ? 'win' : 'lose';
+      $('endSub').innerHTML = r.why + '<br><br>TIME ' + r.time.toFixed(1) + 's &nbsp; SCORE ' + r.score + (r.win ? ' &nbsp; BEST ' + best : '');
+      $('end').classList.remove('hide');
+    }, 1200);
+  }
+};
+
+/* ---------- laptop actions ---------- */
+function onLaptopAction(a) {
+  if (!G || !G.running) return;
+  if (a.type === 'tool') {
+    if (a.key === 'radio') return setRadio(!G.radioArmed);
+    if (a.key === 'counter' && !G.P.counter.node) { G.useTool('counter'); return }
+    sel = sel === a.key ? null : a.key; beep(660, .04); return;
+  }
+  if (a.type === 'node') {
+    if (G.radioArmed) { G.useTool('dispatch', a.node); setRadio(false); return }
+    if (sel) { const ok = G.useTool(sel, a.node); if (ok) beep(990, .05); if (ok && (sel === 'counter' || sel === 'lock')) sel = null }
+    return;
+  }
+  if (a.type === 'tag') G.tag(a.feed, a.hit);
+}
+
+/* ---------- input ---------- */
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(); let hoverGrp = null;
+function pick(ev) {
+  const r = renderer.domElement.getBoundingClientRect(); ndc.set((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+}
+function grpOf(o) { while (o && !(o.userData && o.userData.act)) o = o.parent; return o }
+renderer.domElement.addEventListener('pointermove', ev => {
+  if (!O.LaptopScreen) return; pick(ev);
+  const tip = $('tip'); let cursor = 'default', label = '';
+  if (mode === 'laptop') {
+    const h = ray.intersectObject(O.LaptopScreen)[0];
+    if (h) { laptop.pointer(h.uv.x * SW, h.uv.y * SH); cursor = 'crosshair' } else laptop.pointer(-1, -1);
+    hoverGrp = null;
+  } else if (mode === 'room') {
+    const h = ray.intersectObjects(interact, true)[0]; hoverGrp = h ? grpOf(h.object) : null;
+    if (hoverGrp) { cursor = 'pointer'; label = hoverGrp.userData.label }
+  } else hoverGrp = null;
+  renderer.domElement.style.cursor = cursor;
+  tip.textContent = label; tip.style.display = label ? 'block' : 'none'; tip.style.left = ev.clientX + 16 + 'px'; tip.style.top = ev.clientY + 12 + 'px';
+});
+renderer.domElement.addEventListener('click', ev => {
+  if (!O.LaptopScreen || !G) return; pick(ev);
+  if (mode === 'laptop') { const h = ray.intersectObject(O.LaptopScreen)[0]; if (h) laptop.click(G, h.uv.x * SW, h.uv.y * SH); else setView('room'); return }
+  if (mode === 'file') { setView('room'); return }
+  const h = ray.intersectObjects(interact, true)[0], g = h && grpOf(h.object); if (!g) return;
+  act(g.userData.act);
+});
+renderer.domElement.addEventListener('contextmenu', ev => { ev.preventDefault(); if (sel || (G && G.radioArmed)) { sel = null; if (G.radioArmed) setRadio(false) } else if (mode !== 'room') setView('room') });
+function act(a) { if (!G) return; if (a === 'laptop') setView('laptop'); if (a === 'coffee') sipCoffee(); if (a === 'radio') setRadio(!G.radioArmed); if (a === 'file') setView(mode === 'file' ? 'room' : 'file') }
+addEventListener('keydown', ev => {
+  if (!G || !$('briefing').classList.contains('hide') || !$('end').classList.contains('hide')) return;
+  const k = ev.key.toLowerCase();
+  if (k >= '1' && k <= '4') onLaptopAction({ type: 'tool', key: ['cctv', 'traffic', 'lock', 'counter'][+k - 1] });
+  else if (k === 'r') act('radio'); else if (k === 'c') act('coffee'); else if (k === 'f') act('file');
+  else if (k === ' ' || k === 'l') { ev.preventDefault(); setView(mode === 'laptop' ? 'room' : 'laptop') }
+  else if (k === 'escape') { if (sel) sel = null; else if (G.radioArmed) setRadio(false); else setView('room') }
+  else if (k === 'p') { G.paused = !G.paused; toast(G.paused ? 'PAUSED' : 'RESUMED') }
+});
+$('back').onclick = () => setView('room');
+
+/* ---------- briefing ---------- */
+function buildCards() {
+  const box = $('cards'); box.innerHTML = '';
+  VILLAINS.forEach((P, i) => {
+    let best = 0; try { best = +localStorage.getItem('gt3d-best-' + P.id + '-' + selD) || 0 } catch (e) {}
+    const b = document.createElement('button'); b.className = 'card' + (i === selV ? ' sel' : '');
+    b.innerHTML = '<div class="t">' + P.tag + ' · THREAT ' + '★'.repeat(P.stars) + '</div><div class="nm" style="color:' + P.color + '">' + P.name + '</div><div class="m">AGE ' + P.age + ' · ' + P.look + '</div><div class="d">' + P.trait + '</div>' + (best ? '<div class="best">BEST ' + best + '</div>' : '');
+    b.onclick = () => { selV = i; buildCards() }; box.appendChild(b);
+  });
+}
+document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { selD = +b.dataset.d; document.querySelectorAll('[data-d]').forEach(x => x.classList.toggle('sel', x === b)); buildCards() });
+function start() {
+  if (!O.LaptopScreen) return;
+  $('briefing').classList.add('hide'); $('end').classList.add('hide');
+  G = createGame(selV, selD, hooks); sel = null;
+  O.Coffee.position.y = O.coffeeY; O.Coffee.visible = true;
+  for (const g of interact) { g.position.copy(g.userData.home); g.quaternion.copy(g.userData.homeQ) }
+  caseFile.draw(G.P); fileTex.needsUpdate = true;
+  $('case').textContent = G.P.name.toUpperCase();
+  setView('room'); actx = actx || (window.AudioContext ? new AudioContext() : null);
+}
+$('startBtn').onclick = start; $('retryBtn').onclick = start;
+$('menuBtn').onclick = () => { $('end').classList.add('hide'); $('briefing').classList.remove('hide'); buildCards() };
+buildCards();
+
+/* ---------- loop ---------- */
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h); composer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+  if (O.LaptopScreen && mode !== 'room') setView(mode, true);
+}
+addEventListener('resize', resize); resize();
+if (document.fonts) document.fonts.ready.then(() => { resetStatic(); if (G) { caseFile.draw(G.P); fileTex.needsUpdate = true } });
+const clock = new THREE.Clock(); let frame = 0, mx = 0, my = 0;
+addEventListener('pointermove', e => { mx = e.clientX / innerWidth - .5; my = e.clientY / innerHeight - .5 });
+function loop() {
+  const dt = Math.min(.05, clock.getDelta()), t = clock.elapsedTime; frame++;
+  if (G) G.step(dt);
+  if (tw.t < 1) { tw.t = Math.min(1, tw.t + dt / .55); const e = 1 - Math.pow(1 - tw.t, 3); camera.position.lerpVectors(tw.fromP, tw.toP, e); camera.quaternion.slerpQuaternions(tw.fromQ, tw.toQ, e) }
+  else if (mode === 'room' && views.room) {   // idle breathing + mouse parallax
+    const T = targetFor('room'); camera.position.copy(T.p).add(new THREE.Vector3(mx * .06, Math.sin(t * 1.1) * .004 - my * .03, 0));
+    camera.quaternion.copy(T.q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-my * .08, -mx * .12, 0)));
+  }
+  for (let i = anims.length - 1; i >= 0; i--) { const a = anims[i]; a.t += dt; const k = Math.min(1, a.t / a.dur); a.fn(k); if (k >= 1) { anims.splice(i, 1); a.done && a.done() } }
+  // hover glow on props
+  for (const [m, grp] of hoverMats) { const on = hoverGrp && hoverGrp.name === grp; m.material.emissive && m.material.emissive.setHex(on ? 0x0a3a44 : 0x000000) }
+  if (O.LaptopScreen && (mode === 'laptop' || frame % 3 === 0)) { laptop.draw(G, sel); laptopTex.needsUpdate = true }
+  if (O.RadioLCD && frame % 4 === 0) { lcd.draw(G && G.radioArmed, radioMsg.who, radioMsg.msg, t); lcdTex.needsUpdate = true }
+  if (O.RadioLED) {
+    const live = (G && G.radioArmed) || performance.now() < ledT, k = live ? (G && G.radioArmed ? 1 : .5 + .5 * Math.sin(t * 30)) : 0;
+    O.RadioLED.material.emissiveIntensity = k * 12; radioLight.intensity = k * .5; O.RadioLED.getWorldPosition(radioLight.position);
+  }
+  screenGlow.intensity = .7 + Math.sin(t * 13) * .05;
+  if (G) { const left = Math.max(0, 180 - G.now); $('clock').textContent = String(Math.floor(left / 60)).padStart(2, '0') + ':' + String(Math.floor(left % 60)).padStart(2, '0') }
+  composer.render(); requestAnimationFrame(loop);
+}
+loop();
+window.__gt = { get G() { return G }, start, setView, act, get mode() { return mode }, laptop, O, camera, setV: i => { selV = i } };
