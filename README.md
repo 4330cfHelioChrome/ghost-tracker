@@ -10,7 +10,7 @@ A 3D browser manhunt prototype. You are the **Ghost**: an invisible operator in 
 2. Click the **laptop** (or press Space) to lean in. The laptop runs GHOST_OS. Each tool is its own app, opened from the left dock or with keys **1-6**:
    - **City Map (1)**: full-screen city map with police, cameras, stations, tips and your last fix. It never shows the suspect.
    - **CCTV (2)**: camera network minimap on the left. Click a camera to hack it. The live 3D feed fills the main view, with up to 3 more feeds as thumbnails (click one to swap it in).
-   - **Tagging**: find the person (or car) wearing the color from the case file and click them on the main feed. Patrols then chase that fix. A wrong tag costs 8 bandwidth.
+   - **Tagging**: find the person (or car) wearing the color from the case file and click them on the main feed. The **TARGET** swatch under the feed list shows the color and outfit to look for. Patrols then chase that fix. A wrong tag costs 8 bandwidth.
    - **Traffic (3)**: traffic map with live car density and signal heads. Click a junction to freeze its lights.
    - **Metro (4)**: schematic of subway lines A and B with live trains. Click a station to lock it.
    - **Ops (5)**: the suspect-specific counter tool.
@@ -19,7 +19,8 @@ A 3D browser manhunt prototype. You are the **Ghost**: an invisible operator in 
    - **Walkie-talkie** (R): arm it, then click a map node to send the nearest patrol there.
    - **Coffee** (C): +35 bandwidth per sip, 3 sips.
    - **Case file** (F): the suspect's mugshot, outfit color, escape pattern and counter tool.
-4. There is no time limit. The clock counts up and your **catch time** is the score; the fastest catch per suspect and difficulty is saved as your record.
+4. Places in radio messages use the map grid (columns A-J, rows 1-6), for example `Gangnam E5` or `Yeouido (F3)`.
+5. There is no time limit. The clock counts up and your **catch time** is the score; the fastest catch per suspect and difficulty is saved as your record and shown on the suspect cards. The end screen also lists hacks, tags, wrong tags, traces and patrol orders.
    - **Test build:** escaping through a city gate is switched off (`ESCAPE_ENABLED` in `js/sim.js`). The suspect roams the city toward places that suit his style, away from patrols and from where he was last seen, and runs when a patrol gets within about 140 m.
 
 ### TRACE: why you cannot just watch every camera
@@ -29,7 +30,7 @@ Hacking cameras is noisy. The **TRACE** meter in the top bar goes up by 22 for e
 So narrow the area first with the tools that make no trace:
 - **Traffic (3)**: lights forced red also work as sensors. If he crosses (on foot) or runs the red (by car) inside the zone, you get a fix.
 - **Metro (4)**: a closed station's staff report him if he comes near or turns back on the platform.
-- **Walkie-talkie**: patrols spot him within 45 m; send them where you expect him.
+- **Walkie-talkie**: patrols spot him within 40 m (ROOKIE), 34 m (OPERATOR) or 28 m (GHOST); send them where you expect him.
 - **Citizen tips** arrive when the trail is cold.
 
 ### Tools
@@ -125,6 +126,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **v6: playtest fixes.** Tuned from many bot games and browser playthroughs. The suspect now starts 1-2 junctions away from where he was reported, and the free camera does not always see him. Patrols are slower in alleys, and harder difficulties have slower patrols with a shorter spotting range. Radio replies run on game time (no late or doubled "Copy" messages), repeat tags on the same camera no longer spam the log, and places use grid refs instead of a vague district name. CCTV shows a TARGET swatch, the radio card moved to the bottom right so it no longer covers the main feed, the hover hint no longer shows in laptop view or over menus, the dock no longer shows METRO twice for Choi, Intel shows the real fix source, suspect cards show the best catch time, and the end screen shows play stats.
 - **Favicon.** Ghost with a CCTV lens eye in the GHOST_OS palette (SVG, plus 32 px and 180 px PNGs).
 - **v5: TRACE and calmer UI.** Pedestrians and cars glide between streets instead of popping in and out of feeds. Gate escapes paused for testing; the suspect roams and flees patrols. New TRACE meter and 2 s camera connect time stop the watch-every-camera strategy, and traffic lights and station locks now report sightings. Laptop and menus use a muted, flat palette with no glow.
 - **v4: real streets, no time limit.** The clock counts up and the catch time is the score (best time saved per suspect and difficulty). The CCTV city was rebuilt for realism: a Blender street kit (sedans, SUVs, taxis, city buses, police cars, e-scooters, pedestrians with umbrellas and backpacks, street lamps, Korean-style traffic lights that change and turn red under TRAFFIC CTRL, utility poles with sagging wires, trees, bus stops, vending machines, trash bags, bollards, rooftop AC units, water tanks and antennas). Asphalt and paving textures, raised sidewalks with curbs, double yellow center lines, stop lines, zebra crossings, speed bumps, manholes and puddles. Buildings got six facade styles, lit shop fronts with English shop signs, vertical neon blade signs, rooftop LED billboards, wall-mounted AC units and parapets. Alleys are narrow with buildings close to the kerb, and the city edge is closed by an outer ring of buildings. Rain, headlight beams, shop light on the pavement, a light-polluted sky and wet reflections.
