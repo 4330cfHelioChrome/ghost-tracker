@@ -1,0 +1,347 @@
+// Ghost Tracker - game simulation (city graph, suspects, police, pedestrians, tools).
+// The suspect is never exposed to the map: only CCTV feeds, police eyes and tips reveal him.
+
+export const W = 1000, H = 620, COLS = 10, ROWS = 6;
+const BASE = 4.5, CAR = 11, HWY = 22, SUB = 17, TUN = 11, POLICE = 12.5, POLICE_HWY = 22, CAP = 12;
+export const TIME_LIMIT = 180;
+export const CAM = { near: 6, far: 160, spread: 0.8, back: 14 };
+export const nid = (c, r) => r * COLS + c;
+
+export function rng(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } }
+
+/* ---------------- city graph ---------------- */
+const R = rng(11);
+const PLACES = {
+  '1,1': { n: 'Hongdae', st: 1, sc: 1 }, '2,1': { n: 'Yeonnam', sc: 1 }, '8,1': { n: 'Seongsu', st: 1, sc: 1 }, '7,1': { n: 'Ttukseom', sc: 1 },
+  '5,2': { n: 'Yeouido', st: 1 }, '2,3': { n: 'Sindorim', st: 1 }, '1,4': { n: 'Sillim', st: 1 }, '4,4': { n: 'Gangnam', st: 1, mall: 1 },
+  '7,3': { n: 'Jamsil', st: 1, mall: 1 }, '5,1': { n: 'The Hyundai', mall: 1 },
+  '0,3': { n: 'Redevelopment Zone', tun: 1 }, '5,5': { n: 'Sewer Works', tun: 1 }, '8,4': { n: 'Construction Site', tun: 1 }, '4,0': { n: 'Underpass Works', tun: 1 },
+  '0,0': { n: 'Gimpo Gate', ex: 1 }, '9,0': { n: 'Namyangju Gate', ex: 1 }, '0,5': { n: 'Incheon Gate', ex: 1 }, '9,5': { n: 'Hanam Gate', ex: 1 }
+};
+export const DISTRICTS = [['HONGDAE', 130, 130], ['SEONGSU', 810, 130], ['YEOUIDO', 470, 205], ['SINDORIM', 200, 395], ['SILLIM', 90, 520], ['GANGNAM', 400, 530], ['JAMSIL', 760, 430], ['MAPO', 300, 60]];
+export const nodes = [], edges = [], adj = [];
+for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+  const P = PLACES[c + ',' + r] || {}; const corner = !!P.ex;
+  nodes.push({ id: nid(c, r), c, r, x: 70 + c * (860 / 9) + (corner ? 0 : (R() - .5) * 26), y: 60 + r * 100 + (corner ? 0 : (R() - .5) * 22),
+    name: P.n || '', st: !!P.st, mall: !!P.mall, tun: !!P.tun, sc: !!P.sc, ex: !!P.ex, cam: false });
+  adj.push([]);
+}
+nodes.forEach(n => { n.cam = n.st || n.mall || n.ex || R() < .42 });
+const N = nodes.length;
+export const EXITS = nodes.filter(n => n.ex).map(n => n.id);
+const cand = [];
+for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+  if (c < COLS - 1) { const t = r === 2 ? 'hwy' : (r === 1 || r === 4) ? 'road' : 'alley'; cand.push([nid(c, r), nid(c + 1, r), t]) }
+  if (r < ROWS - 1) { let t; if (r === 2) { if (![1, 4, 7].includes(c)) continue; t = 'road' } else t = (c % 3 === 1) ? 'road' : 'alley'; cand.push([nid(c, r), nid(c, r + 1), t]) }
+}
+cand.forEach(e => { if (nodes[e[0]].ex || nodes[e[1]].ex) e[2] = 'road' });
+function connected(list) { const g = Array.from({ length: N }, () => []); list.forEach(e => { g[e[0]].push(e[1]); g[e[1]].push(e[0]) }); const s = new Set([0]), q = [0]; while (q.length) { const u = q.pop(); g[u].forEach(v => { if (!s.has(v)) { s.add(v); q.push(v) } }) } return s.size === N }
+let kept = cand.slice();
+cand.forEach(e => { if (e[2] === 'alley' && R() < .16) { const t = kept.filter(k => k !== e); if (connected(t)) kept = t } });
+function addEdge(a, b, type) { const A = nodes[a], B = nodes[b]; const e = { a, b, type, len: Math.hypot(A.x - B.x, A.y - B.y) * (type === 'subway' || type === 'tunnel' ? 1.08 : 1) }; edges.push(e); adj[a].push({ to: b, e }); adj[b].push({ to: a, e }) }
+kept.forEach(e => addEdge(e[0], e[1], e[2]));
+[[[1, 1], [2, 3]], [[2, 3], [4, 4]], [[4, 4], [7, 3]], [[7, 3], [8, 1]], [[8, 1], [5, 2]], [[5, 2], [1, 1]], [[1, 4], [2, 3]], [[1, 4], [4, 4]]].forEach(l => addEdge(nid(...l[0]), nid(...l[1]), 'subway'));
+[[[4, 0], [0, 3]], [[0, 3], [5, 5]], [[5, 5], [8, 4]]].forEach(l => addEdge(nid(...l[0]), nid(...l[1]), 'tunnel'));
+const surface = e => e.type === 'alley' || e.type === 'road' || e.type === 'hwy';
+nodes.forEach(n => { n.road = adj[n.id].some(a => a.e.type === 'road' || a.e.type === 'hwy') });
+// each camera looks down one of its streets
+let camNo = 1;
+nodes.forEach(n => {
+  if (!n.cam) return;
+  const opts = adj[n.id].filter(a => surface(a.e));
+  const t = nodes[opts[Math.floor(R() * opts.length)].to];
+  n.heading = Math.atan2(t.y - n.y, t.x - n.x); n.camId = 'CAM-' + String(camNo++).padStart(2, '0');
+});
+// city blocks (shared with the map renderer and the CCTV renderer)
+export const blocks = [];
+{ const br = rng(5);
+  for (let r = 0; r < ROWS - 1; r++) for (let c = 0; c < COLS - 1; c++) {
+    if (r === 2) continue;
+    const a = nodes[nid(c, r)], b = nodes[nid(c + 1, r)], d = nodes[nid(c, r + 1)], e = nodes[nid(c + 1, r + 1)], m = 12;
+    const ring = [[a.x + m, a.y + m], [b.x - m, b.y + m], [e.x - m, e.y - m], [d.x + m, d.y - m]];
+    // split each block into 2-3 buildings
+    const parts = 2 + Math.floor(br() * 2);
+    for (let i = 0; i < parts; i++) {
+      const t0 = i / parts + .03, t1 = (i + 1) / parts - .03;
+      const L = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+      blocks.push({ pts: [L(ring[0], ring[1], t0), L(ring[0], ring[1], t1), L(ring[3], ring[2], t1), L(ring[3], ring[2], t0)],
+        h: 10 + br() * 30, shade: .1 + br() * .15, lit: br() });
+    }
+  }
+}
+
+export function dijkstra(src, cost) {
+  const d = Array(N).fill(Infinity), prev = Array(N).fill(null), done = Array(N).fill(false); d[src] = 0;
+  for (;;) {
+    let u = -1, b = Infinity; for (let i = 0; i < N; i++) if (!done[i] && d[i] < b) { b = d[i]; u = i }
+    if (u < 0) break; done[u] = true;
+    for (const { to, e } of adj[u]) { const c = cost(e, u, to); if (c === Infinity) continue; if (d[u] + c < d[to]) { d[to] = d[u] + c; prev[to] = { u, e } } }
+  }
+  return { d, prev };
+}
+function firstStep(prev, src, dst) { let cur = dst, step = null; while (cur !== src) { const p = prev[cur]; if (!p) return null; step = { from: p.u, to: cur, e: p.e }; cur = p.u } return step }
+export function nearestNode(x, y, filter, maxD) { let b = null, bd = maxD || 1e9; nodes.forEach(n => { if (filter && !filter(n)) return; const d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; b = n } }); return b }
+export function district(x, y) { let b = '', bd = 1e9; DISTRICTS.forEach(d => { const k = Math.hypot(d[1] - x, d[2] - y); if (k < bd) { bd = k; b = d[0] } }); return b }
+export const place = n => n.name || district(n.x, n.y) + ' district';
+
+/* camera geometry */
+export function camBasis(n) {
+  const f = [Math.cos(n.heading), Math.sin(n.heading)];
+  return { f, r: [-f[1], f[0]], x: n.x - f[0] * CAM.back, y: n.y - f[1] * CAM.back };
+}
+export function camSees(n, x, y) {
+  const B = camBasis(n), dx = x - B.x, dy = y - B.y;
+  const depth = dx * B.f[0] + dy * B.f[1], lat = dx * B.r[0] + dy * B.r[1];
+  return depth > CAM.near + 8 && depth < CAM.far && Math.abs(lat) < depth * CAM.spread;
+}
+
+/* ---------------- suspects ---------------- */
+export const VILLAINS = [
+  { id: 'woojin', name: 'Kim Woojin', age: 32, tag: 'ALLEY RUNNER', color: '#ff3355', start: [3, 4], look: 'Red sports windbreaker',
+    trait: 'Slips through villa alleys. x1.5 speed in alleys.', alley: 1.5, mode: 'foot', stars: 2,
+    counter: { key: 'net', name: 'DRONE NET', cost: 35, desc: 'Slow alleys in an area 12s', node: true } },
+  { id: 'minjun', name: 'Lee Minjun', age: 26, tag: 'SHARED MOBILITY', color: '#ff8a3d', start: [3, 1], look: 'Orange rider jacket',
+    trait: 'Hijacks shared scooters (green S). x3 speed while riding.', mode: 'foot', mount: true, stars: 3,
+    counter: { key: 'lock', name: 'SCOOTER LOCK', cost: 35, desc: 'Lock all scooters 25s', node: false } },
+  { id: 'jian', name: 'Jung Jian', age: 34, tag: 'CROWD HIDER', color: '#ff2bd6', start: [4, 3], look: 'Magenta designer coat',
+    trait: 'Changes look inside malls: blends into crowds for 12s.', mode: 'foot', disguise: true, stars: 3,
+    counter: { key: 'scan', name: 'FACE-ID SCAN', cost: 35, desc: 'Mark her on all feeds 10s', node: false } },
+  { id: 'choi', name: 'Choi Sungsu', age: 45, tag: 'TRANSIT HOPPER', color: '#ffd23d', start: [2, 3], look: 'Yellow hiking jacket, old bag',
+    trait: 'Rides subway lines between stations, off every camera.', mode: 'foot', sub: true, stars: 2,
+    counter: { key: 'scan', name: 'METRO SCAN', cost: 35, desc: 'Locate him underground 10s', node: false } },
+  { id: 'taesik', name: 'Oh Taesik', age: 52, tag: 'ROAD RACER', color: '#4dd2ff', start: [5, 2], look: 'Blue unregistered sedan',
+    trait: 'Drives an untraceable car. 100km/h on highways.', mode: 'car', stars: 3,
+    counter: { key: 'spike', name: 'SPIKE STRIP', cost: 35, desc: 'Road node: stops car 4s', node: true } },
+  { id: 'changsu', name: 'Park Changsu', age: 61, tag: 'UNDERGROUND', color: '#b6ff4d', start: [1, 3], look: 'Lime work overalls',
+    trait: 'Moves through sewers and construction tunnels.', mode: 'foot', tun: true, stars: 2,
+    counter: { key: 'scan', name: 'THERMAL SAT', cost: 35, desc: 'Locate him underground 10s', node: false } }
+];
+export const DIFFS = [{ n: 'ROOKIE', spd: .85, regen: 4.2 }, { n: 'OPERATOR', spd: 1, regen: 3.4 }, { n: 'GHOST', spd: 1.18, regen: 2.8 }];
+export const TOOLS = [
+  { key: 'cctv', name: 'CCTV HACK', cost: 15, desc: 'Open a camera feed 15s' },
+  { key: 'traffic', name: 'TRAFFIC CTRL', cost: 20, desc: 'Freeze lights, slow roads 10s' },
+  { key: 'lock', name: 'STATION LOCK', cost: 30, desc: 'Close a subway station 18s' }
+];
+const NPC_COLS = ['#7b8794', '#5d6b78', '#8a7f72', '#6e6259', '#4f5a66', '#9aa3ab', '#5e5048', '#3f4a55', '#857a8c', '#6a7a6a'];
+
+/* ---------------- game ---------------- */
+export function createGame(vIndex, dIndex, hooks) {
+  const P = VILLAINS[vIndex], D = DIFFS[dIndex];
+  const sn = nid(P.start[0], P.start[1]);
+  const G = { P, D, dIndex, now: 0, running: true, paused: false, energy: 100, log: [], zones: [], feeds: [], locks: {}, spikes: [],
+    charges: 2, coffee: 3, radioArmed: false, lastKnown: null, tips: [], tipT: 18, spotT: 0, result: null,
+    v: { mv: mover(sn), mounted: false, mountedUntil: 0, mountLock: 0, disguise: 0, scan: 0, stun: 0, wait: 0 },
+    police: [], npcs: [] };
+  function mover(n) { return { from: n, to: n, e: null, t: 1, x: nodes[n].x, y: nodes[n].y } }
+  const say = (who, msg, cls) => { G.log.unshift({ t: G.now, who, msg, cls: cls || '' }); if (G.log.length > 40) G.log.length = 40; hooks && hooks.onRadio && hooks.onRadio(who, msg, cls) };
+  G.say = say;
+
+  // police
+  const cands = nodes.filter(n => !n.ex && Math.hypot(n.x - nodes[sn].x, n.y - nodes[sn].y) > 230 && Math.hypot(n.x - nodes[sn].x, n.y - nodes[sn].y) < 480);
+  for (let i = 0; i < 3; i++) { const n = cands.splice(Math.floor(Math.random() * cands.length), 1)[0] || nodes[(i * 17 + 5) % N]; G.police.push({ id: i + 1, mv: mover(n.id), order: null, wait: 0 }) }
+  // pedestrians and traffic
+  const walk = edges.filter(e => e.type === 'alley' || e.type === 'road'), drive = edges.filter(e => e.type === 'road' || e.type === 'hwy');
+  for (let i = 0; i < 260; i++) {
+    const car = i < 70, e = (car ? drive : walk)[Math.floor(Math.random() * (car ? drive : walk).length)];
+    const fwd = Math.random() < .5;
+    G.npcs.push({ car, e, from: fwd ? e.a : e.b, to: fwd ? e.b : e.a, t: Math.random(), x: 0, y: 0,
+      spd: car ? (e.type === 'hwy' ? 24 : 11) + Math.random() * 5 : 2.5 + Math.random() * 3.5, col: NPC_COLS[i % NPC_COLS.length], side: (Math.random() - .5) * (car ? 5 : 9), wait: 0 });
+  }
+  // free opening intel: the nearest camera already has him in view
+  const firstCam = nearestNode(nodes[sn].x, nodes[sn].y, n => n.cam && camSees(n, nodes[sn].x, nodes[sn].y)) || nearestNode(nodes[sn].x, nodes[sn].y, n => n.cam);
+  openFeed(firstCam, 20);
+  say('HQ', 'Operation open. ' + P.name + ' was last reported near ' + place(nodes[sn]) + '. ' + firstCam.camId + ' is already patched to your laptop.', 'w');
+  say('HQ', 'Find him on a feed and click him to tag. Patrols follow your tags.', 'c');
+
+  /* ---- suspect movement ---- */
+  function vBase(e) {
+    const v = G.v; let s = 0;
+    switch (e.type) {
+      case 'alley': if (P.mode === 'car') return 0; s = BASE * (P.alley || 1); if (v.mounted) s = BASE * 3; break;
+      case 'road': s = P.mode === 'car' ? CAR : BASE; if (v.mounted) s = BASE * 3; break;
+      case 'hwy': if (P.mode !== 'car') return 0; s = HWY; break;
+      case 'subway': if (!P.sub) return 0; s = SUB; break;
+      case 'tunnel': if (!P.tun) return 0; s = TUN; break;
+    }
+    return s * D.spd;
+  }
+  function zoneF(e, x, y) {
+    let f = 1; for (const z of G.zones) { if (G.now >= z.until || Math.hypot(z.x - x, z.y - y) > z.r) continue;
+      if (z.kind === 'traffic' && (e.type === 'road' || e.type === 'hwy')) f *= .3;
+      if (z.kind === 'net' && e.type === 'alley') f *= .4 } return f;
+  }
+  const isBlocked = n => (G.locks[n] || 0) > G.now;
+  G.isBlocked = isBlocked;
+  function vCost(e, u, to) {
+    let sp = vBase(e); if (sp <= 0 || isBlocked(to)) return Infinity;
+    const A = nodes[e.a], B = nodes[e.b]; sp *= zoneF(e, (A.x + B.x) / 2, (A.y + B.y) / 2);
+    let c = e.len / sp;
+    if (P.disguise && nodes[to].mall && G.v.disguise <= G.now) c *= .45;
+    if (P.mount && nodes[to].sc && !G.v.mounted && G.v.mountLock <= G.now) c *= .5;
+    if ((P.sub && e.type === 'subway') || (P.tun && e.type === 'tunnel')) c *= .8;
+    for (const p of G.police) { const d = Math.hypot(p.mv.x - nodes[to].x, p.mv.y - nodes[to].y); if (d < 100) c += 60 * (1 - d / 100) }
+    return c * (1 + Math.random() * .3);
+  }
+  function vPlan() {
+    const mv = G.v.mv, { d, prev } = dijkstra(mv.from, vCost);
+    let best = -1, bd = Infinity; EXITS.forEach(x => { if (d[x] < bd) { bd = d[x]; best = x } });
+    const st = best < 0 ? null : firstStep(prev, mv.from, best);
+    if (!st) { G.v.wait = G.now + 1; return }
+    mv.e = st.e; mv.to = st.to; mv.t = 0; G.v.rev = false;
+  }
+  function vArrive(n) {
+    const v = G.v, nd = nodes[n];
+    if (nd.ex) return end(false, 'He slipped out through ' + nd.name + '.');
+    if (P.mount && nd.sc && v.mountLock <= G.now && !v.mounted) { v.mounted = true; v.mountedUntil = G.now + 9; say('CITIZEN', 'Some guy just ripped a shared scooter off the rack at ' + place(nd) + '!', 'w') }
+    if (P.disguise && nd.mall) { v.disguise = G.now + 12 }
+    const sp = G.spikes.find(s => s.node === n && s.until > G.now);
+    if (sp) { v.stun = G.now + 4; G.spikes.splice(G.spikes.indexOf(sp), 1); say('P-UNIT', 'Spike strip hit at ' + place(nd) + '! Vehicle is crippled.', 'g'); setKnown(nd.x, nd.y, 'spike') }
+    if (Math.random() < .2) v.wait = G.now + 1 + Math.random() * 2;   // stops to look around
+  }
+  function updVillain(dt) {
+    const v = G.v, mv = v.mv;
+    if (v.mounted && G.now > v.mountedUntil) v.mounted = false;
+    if (G.now < v.stun || G.now < v.wait) return;
+    if (!mv.e) { vPlan(); if (!mv.e) return }
+    const e = mv.e;
+    if (e.type === 'subway' && !v.rev && isBlocked(mv.to) && !isBlocked(mv.from)) { const t = mv.from; mv.from = mv.to; mv.to = t; mv.t = 1 - mv.t; v.rev = true; say('METRO', 'Gates at ' + place(nodes[mv.from]) + ' are shut. A passenger turned back on the platform.', 'g') }
+    mv.t += vBase(e) * zoneF(e, mv.x, mv.y) * dt / e.len;
+    const A = nodes[mv.from], B = nodes[mv.to], t = Math.min(mv.t, 1);
+    mv.x = A.x + (B.x - A.x) * t; mv.y = A.y + (B.y - A.y) * t;
+    if (mv.t >= 1) { mv.from = mv.to; mv.e = null; mv.x = B.x; mv.y = B.y; vArrive(mv.from); if (G.running && !mv.e && G.now >= v.wait) vPlan() }
+  }
+  G.underground = () => { const e = G.v.mv.e; return !!e && (e.type === 'subway' || e.type === 'tunnel') };
+  G.disguised = () => G.v.disguise > G.now && G.v.scan <= G.now;
+
+  /* ---- police ---- */
+  const pBase = e => e.type === 'alley' || e.type === 'road' ? POLICE : e.type === 'hwy' ? POLICE_HWY : 0;
+  const pCost = e => { const s = pBase(e); return s ? e.len / s : Infinity };
+  function updPolice(dt) {
+    for (const p of G.police) {
+      const mv = p.mv, target = p.order != null ? p.order : (G.lastKnown ? G.lastKnown.node : null);
+      if (!mv.e) {
+        if (G.now < p.wait) continue;
+        if (target == null || target === mv.from) { if (p.order === mv.from) p.order = null; continue }
+        const { prev, d } = dijkstra(mv.from, pCost); const st = d[target] === Infinity ? null : firstStep(prev, mv.from, target);
+        if (!st) { p.wait = G.now + 1; continue }
+        mv.e = st.e; mv.to = st.to; mv.t = 0;
+      }
+      mv.t += pBase(mv.e) * dt / mv.e.len;
+      const A = nodes[mv.from], B = nodes[mv.to], t = Math.min(mv.t, 1); mv.x = A.x + (B.x - A.x) * t; mv.y = A.y + (B.y - A.y) * t;
+      if (mv.t >= 1) { mv.from = mv.to; mv.e = null; mv.x = B.x; mv.y = B.y; if (p.order === mv.from) { p.order = null; say('P' + p.id, 'In position at ' + place(B) + '.', '') } }
+    }
+  }
+  function updNpcs(dt) {
+    for (const n of G.npcs) {
+      if (G.now < n.wait) continue;
+      let sp = n.spd; if (n.car) { const A = nodes[n.from], B = nodes[n.to]; sp *= zoneF(n.e, A.x + (B.x - A.x) * n.t, A.y + (B.y - A.y) * n.t) }
+      n.t += sp * dt / n.e.len;
+      if (n.t >= 1) {
+        const opts = adj[n.to].filter(a => n.car ? (a.e.type === 'road' || a.e.type === 'hwy') : (a.e.type === 'road' || a.e.type === 'alley'));
+        const pick = opts.filter(a => a.to !== n.from); const o = (pick.length ? pick : opts)[Math.floor(Math.random() * (pick.length ? pick.length : opts.length))];
+        n.from = n.to; n.to = o.to; n.e = o.e; n.t = 0; if (!n.car && Math.random() < .25) n.wait = G.now + Math.random() * 3;
+      }
+      const A = nodes[n.from], B = nodes[n.to], t = Math.min(1, n.t), L = n.e.len;
+      n.x = A.x + (B.x - A.x) * t + (-(B.y - A.y) / L) * n.side; n.y = A.y + (B.y - A.y) * t + ((B.x - A.x) / L) * n.side;
+    }
+  }
+
+  /* ---- intel ---- */
+  function setKnown(x, y, src) { const nn = nearestNode(x, y); G.lastKnown = { x, y, t: G.now, node: nn.id, src } }
+  function openFeed(n, dur) {
+    const ex = G.feeds.find(f => f.node === n.id);
+    if (ex) { ex.until = G.now + dur; return ex }
+    if (G.feeds.length >= 4) G.feeds.shift();
+    const f = { node: n.id, until: G.now + dur, start: G.now, hits: [] }; G.feeds.push(f); return f;
+  }
+  G.feedVisible = (f) => {   // what a feed currently sees of the suspect
+    if (G.underground()) return false;
+    const v = G.v.mv; return camSees(nodes[f.node], v.x, v.y);
+  };
+  G.tag = (f, hit) => {
+    if (!G.running) return;
+    if (hit && hit.kind === 'v') {
+      const v = G.v.mv; setKnown(v.x, v.y, 'tag');
+      say('HQ', 'Tag confirmed on ' + nodes[f.node].camId + '. Patrols are moving to ' + place(nodes[G.lastKnown.node]) + '.', 'b');
+      hooks && hooks.onTag && hooks.onTag(true);
+    } else {
+      G.energy = Math.max(0, G.energy - 8);
+      say('HQ', 'Negative, that is a civilian. Facial match failed. Do not waste our bandwidth.', 'w');
+      hooks && hooks.onTag && hooks.onTag(false);
+    }
+  };
+
+  /* ---- tools ---- */
+  function spend(c) { if (G.energy < c) { hooks.toast('INSUFFICIENT BANDWIDTH'); return false } G.energy -= c; return true }
+  G.useTool = (key, node) => {
+    if (!G.running) return false;
+    if (key === 'counter') {
+      const C = P.counter;
+      if (G.charges <= 0) { hooks.toast('NO CHARGES LEFT'); return false }
+      if (C.node && !node) return false;
+      if (C.key === 'spike' && !node.road) { hooks.toast('SPIKE STRIPS NEED A ROAD NODE'); return false }
+      if (!spend(C.cost)) return false; G.charges--;
+      if (C.key === 'net') { G.zones.push({ kind: 'net', x: node.x, y: node.y, r: 120, until: G.now + 12 }); say('DRONE', 'Net drones hovering over the alleys around ' + place(node) + '.', 'c') }
+      if (C.key === 'lock') { G.v.mountLock = G.now + 25; G.v.mounted = false; say('HQ', 'Every shared scooter in the city is now locked for 25s.', 'c') }
+      if (C.key === 'scan') {
+        G.v.scan = G.now + 10;
+        if (G.underground() || G.v.disguise > G.now) { const v = G.v.mv; setKnown(v.x, v.y, 'scan'); say('HQ', C.name + ' hit: subject located near ' + district(v.x, v.y) + '. Updating patrols.', 'b') }
+        else say('HQ', C.name + ' running for 10s. Subject is above ground with his normal look: check the feeds.', 'c');
+      }
+      if (C.key === 'spike') { G.spikes.push({ node: node.id, until: G.now + 30 }); say('P-UNIT', 'Spike strip laid at ' + place(node) + '.', 'c') }
+      return true;
+    }
+    if (key === 'dispatch') {
+      let best = null, bd = 1e9; G.police.forEach(p => { const d = Math.hypot(p.mv.x - node.x, p.mv.y - node.y) + (p.order != null ? 150 : 0); if (d < bd) { bd = d; best = p } });
+      best.order = node.id; best.wait = 0; say('YOU', 'P' + best.id + ', move to ' + place(node) + '. Over.', 'c');
+      setTimeout(() => G.running && say('P' + best.id, 'Copy. Rolling to ' + place(node) + '.', ''), 900);
+      return true;
+    }
+    if (!node) return false;
+    if (key === 'cctv') {
+      const n = node.cam ? node : nearestNode(node.x, node.y, q => q.cam, 60);
+      if (!n) { hooks.toast('NO CAMERA THERE'); return false }
+      if (!spend(15)) return false; openFeed(n, 15); return true;
+    }
+    if (key === 'traffic') { if (!spend(20)) return false; G.zones.push({ kind: 'traffic', x: node.x, y: node.y, r: 95, until: G.now + 10 }); say('TRAFFIC', 'All lights around ' + place(node) + ' forced red for 10s.', 'c'); return true }
+    if (key === 'lock') { if (!node.st) { hooks.toast('STATIONS ONLY'); return false } if (!spend(30)) return false; G.locks[node.id] = G.now + 18; say('METRO', place(node) + ' station closed. Shutters down for 18s.', 'c'); return true }
+    return false;
+  };
+  G.drinkCoffee = () => { if (G.coffee <= 0) { hooks.toast('THE CUP IS EMPTY'); return false } G.coffee--; G.energy = Math.min(100, G.energy + 35); return true };
+
+  function end(win, why) {
+    if (!G.running) return; G.running = false;
+    const left = Math.max(0, TIME_LIMIT - G.now);
+    G.result = { win, why, time: G.now, score: win ? Math.round((left * 10 + G.energy * 2) * (1 + dIndex * .25)) : 0 };
+    hooks && hooks.onEnd && hooks.onEnd(G.result);
+  }
+
+  G.step = (dt) => {
+    if (!G.running || G.paused) return;
+    G.now += dt; G.energy = Math.min(100, G.energy + D.regen * dt);
+    updVillain(dt); if (!G.running) return;
+    updPolice(dt); updNpcs(dt);
+    const v = G.v.mv, under = G.underground();
+    // police eyes
+    if (!under && G.now > G.spotT) {
+      for (const p of G.police) { if (Math.hypot(p.mv.x - v.x, p.mv.y - v.y) < 45 && !G.disguised()) { setKnown(v.x, v.y, 'police'); say('P' + p.id, 'Visual on the suspect! Heading ' + district(v.x, v.y) + '. In pursuit!', 'b'); G.spotT = G.now + 4; break } }
+    }
+    // citizen tips when the trail is cold
+    G.tipT -= dt;
+    if (G.tipT <= 0) {
+      G.tipT = 22 + Math.random() * 8;
+      const cold = !G.lastKnown || G.now - G.lastKnown.t > 15;
+      if (cold && !under) {
+        const ang = Math.random() * 6.28, off = 40 + Math.random() * 50, tx = v.x + Math.cos(ang) * off, ty = v.y + Math.sin(ang) * off;
+        G.tips.push({ x: tx, y: ty, r: 110, t: G.now });
+        say('CITIZEN', 'I think I saw the guy from the news... ' + (G.disguised() ? 'someone acting nervous' : P.look.toLowerCase()) + ', around ' + district(tx, ty) + '.', 'w');
+      }
+    }
+    G.tips = G.tips.filter(t => G.now - t.t < 25);
+    G.zones = G.zones.filter(z => z.until > G.now); G.spikes = G.spikes.filter(s => s.until > G.now);
+    G.feeds = G.feeds.filter(f => f.until > G.now);
+    if (!under) for (const p of G.police) if (Math.hypot(p.mv.x - v.x, p.mv.y - v.y) < CAP) return end(true, 'Patrol P' + p.id + ' made the arrest near ' + district(v.x, v.y) + '.');
+    if (G.now >= TIME_LIMIT) end(false, 'Time is up. The trail went cold.');
+  };
+  return G;
+}
