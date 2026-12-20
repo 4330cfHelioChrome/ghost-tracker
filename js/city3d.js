@@ -524,7 +524,20 @@ export function createCity(kitRoot) {
   /* ---- per-frame sync from the simulation ---- */
   const m4 = new THREE.Matrix4(), base = new THREE.Matrix4(), tmp = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), sv = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
   const pedPos = [], carPos = [];
-  let suspectPos = null;
+  let suspectPos = null, lastT = null;
+  // NPCs are smoothed in world space: when the sim moves one onto a new street (other lane, other sidewalk,
+  // alley centre) it glides over instead of popping, so nobody blinks out of a feed.
+  const vis = [];
+  function glide(i, x, z, yaw, cap, dt) {
+    let S = vis[i];
+    if (!S || dt <= 0) { vis[i] = { x, z, yaw }; return vis[i] }
+    const dx = x - S.x, dz = z - S.z, d = Math.hypot(dx, dz), m = cap * dt;
+    if (d > 60) { S.x = x; S.z = z; S.yaw = yaw; return S }
+    const k = d > m ? m / d : 1; S.x += dx * k; S.z += dz * k;
+    const want = d > m && d > .3 ? Math.atan2(dx, dz) : yaw;   // face where it is actually going while it glides
+    let da = want - S.yaw; da = Math.atan2(Math.sin(da), Math.cos(da)); S.yaw += da * Math.min(1, dt * 7);
+    return S;
+  }
   function edgeFrame(e, from, to, t) {
     const A = nodes[from], Bn = nodes[to], L = e.len, dx = (Bn.x - A.x) / L, dz = (Bn.y - A.y) / L;
     return { x: A.x + (Bn.x - A.x) * t, z: A.y + (Bn.y - A.y) * t, dx, dz, rx: -dz, rz: dx, yaw: Math.atan2(dx, dz) };
@@ -536,23 +549,25 @@ export function createCity(kitRoot) {
   function update(G, time) {
     pedPos.length = 0; carPos.length = 0;
     for (const I of [...Object.values(cars), ...Object.values(ppl)]) I.n = 0;
+    const dt = lastT == null ? 0 : Math.min(.25, Math.max(0, time - lastT)); lastT = time;
     let bn = 0;
     for (let i = 0; i < G.npcs.length; i++) {
       const n = G.npcs[i], f = edgeFrame(n.e, n.from, n.to, Math.min(1, n.t)), L = looks[i % looks.length];
       if (n.car) {
-        const lane = n.e.type === 'hwy' ? (n.side > 0 ? 5.2 : 1.9) : 2.5, x = f.x + f.rx * lane, z = f.z + f.rz * lane;
+        const lane = n.e.type === 'hwy' ? (n.side > 0 ? 5.2 : 1.9) : 2.5, S = glide(i, f.x + f.rx * lane, f.z + f.rz * lane, f.yaw, n.spd * 1.4 + 6, dt), x = S.x, z = S.z, yaw = S.yaw;
         const kind = L.car < .07 ? 'bus' : L.car < .2 ? 'taxi' : L.car < .45 ? 'suv' : 'sedan', I = cars[kind];
-        q.setFromAxisAngle(Y, f.yaw); base.compose(v3.set(x, .03, z), q, sv.set(1, 1, 1));
+        q.setFromAxisAngle(Y, yaw); base.compose(v3.set(x, .03, z), q, sv.set(1, 1, 1));
         const id = I.add(base); if (id < 0) continue;
         I.tint(id, 'Paint_Tint', col.set(kind === 'bus' ? (L.lat < .5 ? 0x2f6fd8 : 0x3aa655) : kind === 'taxi' ? (L.lat < .6 ? 0xf08a24 : 0xd8dce0) : L.carCol));
         const len = kind === 'bus' ? 5.6 : 2.3;
-        if (bn < MAXC + 10) { glowAt(beamM, bn, x, z, f.yaw, 3.4, 9, len + 4.6); glowAt(tailM, bn, x, z, f.yaw, 2.6, 2.2, -len - .8); bn++ }
+        if (bn < MAXC + 10) { glowAt(beamM, bn, x, z, yaw, 3.4, 9, len + 4.6); glowAt(tailM, bn, x, z, yaw, 2.6, 2.2, -len - .8); bn++ }
         carPos.push({ x, z, y: .9 });
       } else {
         const ped = ppl.torso.n; if (ped >= MAXP) continue;
-        const off = n.e.type === 'alley' ? n.side * .3 : (n.side > 0 ? 1 : -1) * (ROAD_W[n.e.type] / 2 + 2.6 + Math.abs(n.side) / 4.5 * 2.6), x = f.x + f.rx * off, z = f.z + f.rz * off;
+        const off = n.e.type === 'alley' ? n.side * .3 : (n.side > 0 ? 1 : -1) * (ROAD_W[n.e.type] / 2 + 2.6 + Math.abs(n.side) / 4.5 * 2.6);
+        const S = glide(i, f.x + f.rx * off, f.z + f.rz * off, f.yaw, n.spd * 1.8 + 2, dt), x = S.x, z = S.z;
         const walking = G.now >= n.wait, sw = walking ? Math.sin(time * 5.2 * (n.spd / 4) + L.phase) * .5 : 0, s = L.scale;
-        q.setFromAxisAngle(Y, f.yaw); base.compose(v3.set(x, n.e.type === 'alley' ? .03 : .16, z), q, sv.setScalar(s));
+        q.setFromAxisAngle(Y, S.yaw); base.compose(v3.set(x, n.e.type === 'alley' ? .03 : .16, z), q, sv.setScalar(s));
         tmp.makeTranslation(0, .92 + Math.abs(sw) * .03, 0); m4.copy(base).multiply(tmp); const ti = ppl.torso.add(m4);
         ppl.torso.tint(ti, 'Shirt_Tint', col.set(n.col).multiplyScalar(1.15)); ppl.torso.tint(ti, 'Pants_Tint', col.set(L.pants));
         tmp.makeTranslation(0, 1.52, 0); m4.copy(base).multiply(tmp); const hi = ppl.head.add(m4); ppl.head.tint(hi, 'Skin_Tint', col.set(L.skin)); ppl.head.tint(hi, 'Hair_Tint', col.set(L.hair));
