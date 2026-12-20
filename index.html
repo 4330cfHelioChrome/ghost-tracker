@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ghost Tracker</title>
+<meta name="claude:search" content="Ghost Tracker is a 3D browser manhunt game. You sit in a dark low-poly cafe corner as an invisible operator and use a laptop to hack CCTV feeds, freeze traffic lights and close subway stations, a walkie-talkie to dispatch police, and coffee to recover bandwidth. The suspect never appears on the city map: you must spot and tag him on camera feeds. Neon cyberpunk hacker style, similar to a surveillance or cat-and-mouse chase game.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<style>
+:root{--bg:#04070c;--panel:rgba(6,14,22,.86);--line:rgba(0,240,255,.28);--cyan:#00f0ff;--mag:#ff2bd6;--red:#ff3355;--amber:#ffb347;--green:#39ff88;--blue:#4da6ff;--dim:#6f8da0;--txt:#d6f4ff}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'Rajdhani',sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+.mono{font-family:'Share Tech Mono',monospace}
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;width:100%;height:100%}
+#stage:after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.08) 0 1px,transparent 1px 3px),radial-gradient(ellipse at center,transparent 60%,rgba(0,0,0,.55) 100%)}
+.hide{display:none!important}
+#hud{position:absolute;left:14px;top:10px;z-index:3;pointer-events:none}
+#brand{font-weight:700;letter-spacing:.3em;color:var(--cyan);font-size:20px;text-shadow:0 0 10px var(--cyan)}
+#brand b{color:var(--mag);text-shadow:0 0 10px var(--mag)}
+#hud .row2{font-family:'Share Tech Mono',monospace;font-size:14px;color:var(--dim);margin-top:2px}
+#hud #clock{color:var(--amber);font-size:20px;margin-left:8px}
+#hint{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:3;font-size:15px;letter-spacing:.08em;color:var(--cyan);background:var(--panel);border:1px solid var(--line);padding:6px 16px;pointer-events:none;white-space:nowrap;animation:pulse 2.4s ease-in-out infinite}
+@keyframes pulse{50%{border-color:var(--mag);box-shadow:0 0 14px rgba(255,43,214,.35)}}
+#back{position:absolute;right:14px;top:12px;z-index:4;background:var(--panel);border:1px solid var(--line);color:var(--cyan);font-family:'Share Tech Mono',monospace;font-size:14px;padding:6px 12px;cursor:pointer}
+#back:hover{background:rgba(0,240,255,.15)}
+#tip{position:fixed;z-index:6;pointer-events:none;background:var(--panel);border:1px solid var(--cyan);color:var(--cyan);font-family:'Share Tech Mono',monospace;font-size:13px;padding:3px 9px;display:none}
+#subs{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);z-index:3;max-width:min(760px,92vw);background:rgba(3,8,14,.82);border-left:3px solid var(--blue);padding:7px 14px;font-family:'Share Tech Mono',monospace;font-size:15px;line-height:1.35;opacity:0;transition:opacity .25s;pointer-events:none}
+#subs.on{opacity:1}
+#subs b{color:var(--blue);margin-right:6px}#subs b.w{color:var(--amber)}#subs b.b{color:var(--red)}#subs b.g{color:var(--green)}#subs b.c{color:var(--cyan)}
+#toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:5;background:rgba(255,51,85,.92);color:#fff;padding:5px 14px;font-weight:700;letter-spacing:.08em;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.on{opacity:1}
+.ov{position:absolute;inset:0;z-index:10;background:rgba(3,6,10,.86);backdrop-filter:blur(3px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;overflow:auto}
+.ov h1{font-size:44px;letter-spacing:.35em;color:var(--cyan);text-shadow:0 0 18px var(--cyan);text-align:center}
+.ov h1 b{color:var(--mag);text-shadow:0 0 18px var(--mag)}
+.ov .sub{color:var(--dim);letter-spacing:.12em;text-align:center;font-size:15px;max-width:680px}
+#cards{display:grid;grid-template-columns:repeat(3,minmax(170px,215px));gap:10px}
+.card{border:1px solid var(--line);background:rgba(0,240,255,.04);padding:10px;cursor:pointer;text-align:left;color:var(--txt);font-family:inherit}
+.card:hover{background:rgba(0,240,255,.1)}
+.card.sel{border-color:var(--red);box-shadow:0 0 14px rgba(255,51,85,.5);background:rgba(255,51,85,.08)}
+.card .t{font-family:'Share Tech Mono',monospace;font-size:11px;letter-spacing:.14em;color:var(--amber)}
+.card .nm{font-size:20px;font-weight:700}
+.card .m{font-size:13px;color:var(--dim)}
+.card .d{font-size:13px;margin-top:4px;line-height:1.25}
+.card .best{font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--green);margin-top:4px}
+.btnrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center}
+.btn{background:transparent;border:1px solid var(--cyan);color:var(--cyan);font-family:inherit;font-weight:700;letter-spacing:.2em;font-size:16px;padding:8px 22px;cursor:pointer}
+.btn:hover{background:rgba(0,240,255,.15)}
+.btn.go{border-color:var(--mag);color:var(--mag);font-size:20px;padding:10px 34px;box-shadow:0 0 14px rgba(255,43,214,.4)}
+.btn.sel{background:rgba(0,240,255,.2)}
+.keys{font-family:'Share Tech Mono',monospace;font-size:13px;color:var(--dim);text-align:center;line-height:1.6}
+.keys b{color:var(--cyan);font-weight:400}
+#end h1.win{color:var(--green);text-shadow:0 0 18px var(--green)}
+#end h1.lose{color:var(--red);text-shadow:0 0 18px var(--red)}
+#loading{position:absolute;inset:0;z-index:20;background:var(--bg);display:flex;align-items:center;justify-content:center;font-family:'Share Tech Mono',monospace;color:var(--cyan);letter-spacing:.2em}
+@media(max-width:760px){.ov h1{font-size:28px}#cards{grid-template-columns:repeat(2,minmax(140px,1fr))}#hint{font-size:12px;white-space:normal;text-align:center}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="hud"><div id="brand">GHOST<b>_</b>TRACKER</div><div class="row2">CASE <span id="case">---</span><span id="clock">--:--</span></div></div>
+  <div id="hint" class="hide">Click the LAPTOP to jack in &nbsp;·&nbsp; COFFEE (C) &nbsp;·&nbsp; WALKIE-TALKIE (R) &nbsp;·&nbsp; CASE FILE (F)</div>
+  <button id="back" class="hide">◀ LEAN BACK (ESC)</button>
+  <div id="subs"></div>
+  <div id="toast"></div>
+
+  <div class="ov" id="briefing">
+    <h1>GHOST<b>_</b>TRACKER</h1>
+    <div class="sub">A CAFE CORNER. A LAPTOP. A COFFEE. A WALKIE-TALKIE.<br>THE SUSPECT NEVER SHOWS ON YOUR MAP. FIND HIM ON THE CITY'S CAMERAS, TAG HIM, AND STEER THE PATROLS INTO THE ARREST.</div>
+    <div id="cards"></div>
+    <div class="btnrow"><span class="mono" style="color:var(--dim)">DIFFICULTY</span>
+      <button class="btn" data-d="0">ROOKIE</button><button class="btn sel" data-d="1">OPERATOR</button><button class="btn" data-d="2">GHOST</button></div>
+    <button class="btn go" id="startBtn">START OPERATION</button>
+    <div class="keys"><b>SPACE</b> laptop · <b>1-4</b> tools · <b>R</b> radio · <b>C</b> coffee · <b>F</b> case file · <b>ESC</b> back · <b>P</b> pause</div>
+  </div>
+  <div class="ov hide" id="end">
+    <h1 id="endTitle"></h1>
+    <div class="sub mono" id="endSub"></div>
+    <div class="btnrow"><button class="btn" id="retryBtn">RETRY</button><button class="btn" id="menuBtn">CHOOSE SUSPECT</button></div>
+  </div>
+  <div id="loading">LOADING SAFEHOUSE...</div>
+</div>
+<div id="tip"></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
