@@ -65,7 +65,7 @@ js/laptop.js               GHOST_OS: multi-app laptop UI (map, CCTV, traffic, me
 js/city3d.js               low-poly 3D city rendered from each hacked camera (streets, crowds, cars, neon, police)
 js/props.js                canvas textures for the case file paper and the walkie-talkie LCD
 blender/build_bundle.py    generates every low-poly room prop with Blender's Python API (bpy)
-blender/build_street.py    generates the street kit for the CCTV city (cars, taxi, bus, police car, people, lamps, traffic lights, poles, trees...)
+blender/build_street.py    generates the street kit for the CCTV city (cars, taxi, bus, police car, people, lamps, traffic lights, poles, trees, metro entrances, street-food tents, guard rails, CCTV masts...)
 assets/ghost_tracker_bundle.blend   the Blender object bundle (one collection per prop group)
 assets/room.glb            glTF export of the bundle
 assets/room.json           the same GLB as base64 inside JSON (what the web page loads)
@@ -126,6 +126,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **v7: CCTV detail.** New street-kit props: Seoul metro entrances (granite walls, stairs, glass canopy, lit sign), orange pojangmacha street-food tents with warm light, convenience-store plastic tables, planters, sandwich boards, parked delivery bikes, pedestrian guard rails along the kerb, and the city's own CCTV masts (each camera can be seen from the others). Buses got window pillars, doors, a lit rear window, route number, ad panel, roof unit and mirrors; all cars got number plates. Shop fronts got striped canvas awnings. Each camera now hangs on a mast at the kerb, and lamps, trees, poles and traffic-light arms no longer stand right in front of a lens.
 - **v6: playtest fixes.** Tuned from many bot games and browser playthroughs. The suspect now starts 1-2 junctions away from where he was reported, and the free camera does not always see him. Patrols are slower in alleys, and harder difficulties have slower patrols with a shorter spotting range. Radio replies run on game time (no late or doubled "Copy" messages), repeat tags on the same camera no longer spam the log, and places use grid refs instead of a vague district name. CCTV shows a TARGET swatch, the radio card moved to the bottom right so it no longer covers the main feed, the hover hint no longer shows in laptop view or over menus, the dock no longer shows METRO twice for Choi, Intel shows the real fix source, suspect cards show the best catch time, and the end screen shows play stats.
 - **Favicon.** Ghost with a CCTV lens eye in the GHOST_OS palette (SVG, plus 32 px and 180 px PNGs).
 - **v5: TRACE and calmer UI.** Pedestrians and cars glide between streets instead of popping in and out of feeds. Gate escapes paused for testing; the suspect roams and flees patrols. New TRACE meter and 2 s camera connect time stop the watch-every-camera strategy, and traffic lights and station locks now report sightings. Laptop and menus use a muted, flat palette with no glow.
