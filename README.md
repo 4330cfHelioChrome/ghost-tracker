@@ -2,6 +2,8 @@
 
 A 3D browser manhunt prototype. You are the **Ghost**: an invisible operator in a dark cafe corner with a laptop, a coffee and a walkie-talkie. A suspect is fleeing across a Seoul-like city. He never appears on your map. You have to find him on CCTV, tag him, and steer police patrols into the arrest before he reaches a city gate.
 
+**Play:** https://4330cfheliochrome.github.io/ghost-tracker/ (GitHub Pages, deployed from `main`)
+
 ## How to play
 
 1. Pick a suspect and a difficulty, then press **START OPERATION**.
@@ -82,6 +84,8 @@ This rewrites `assets/ghost_tracker_bundle.blend`, `assets/room.glb` and `assets
 Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, `GRP_Radio`, `GRP_CaseFile`, `LaptopScreen`, `RadioLCD`, `CaseFilePaper`, `Coffee`, `RadioLED`). Keep those names if you edit the script.
 
 ## Changelog
+
+- **GitHub Pages.** Served from the `main` branch root; `.nojekyll` keeps files as-is.
 
 - **v2: 3D safehouse.** Low-poly cafe corner built with bpy. Laptop OS rendered on the 3D screen. Suspect removed from the map: CCTV feeds with crowds and manual tagging. Walkie-talkie dispatch, coffee bandwidth refills, case file prop, radio chatter and citizen tips. Slower, longer chase (3:00).
 - **v1: 2D prototype.** Neon map with direct suspect visibility inside CCTV circles.
