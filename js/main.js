@@ -75,11 +75,14 @@ const screenMat = new THREE.ShaderMaterial({
 /* ---------- load the Blender object bundle ---------- */
 const O = {}; const interact = [];
 const hoverMats = new Map();
-fetch('assets/room.json').then(r => r.json()).then(j => {
+// both bundles are GLBs wrapped as base64 JSON: room.json (safehouse) and street.json (street kit for the CCTV city)
+const loadGLB = url => fetch(url).then(r => r.json()).then(j => new Promise((ok, fail) => {
   const bin = atob(j.glb), buf = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
-  new GLTFLoader().parse(buf.buffer, '', onModel, err => { $('loading').textContent = 'FAILED TO LOAD 3D SCENE: ' + err.message });
-}).catch(err => { $('loading').textContent = 'FAILED TO LOAD 3D SCENE: ' + err.message });
-function onModel(gltf) {
+  new GLTFLoader().parse(buf.buffer, '', ok, fail);
+}));
+Promise.all([loadGLB('assets/room.json'), loadGLB('assets/street.json')]).then(([room, street]) => onModel(room, street))
+  .catch(err => { console.error(err); $('loading').textContent = 'FAILED TO LOAD 3D SCENE: ' + err.message });
+function onModel(gltf, street) {
   const root = gltf.scene; scene.add(root);
   root.traverse(o => {
     O[o.name] = o;
@@ -90,7 +93,7 @@ function onModel(gltf) {
     }
   });
   O.LaptopScreen.material = screenMat;
-  city = createCity();
+  city = createCity(street.scene);
   O.CaseFilePaper.material = new THREE.MeshStandardMaterial({ map: fileTex, color: 0xa8a8a8, roughness: 1, emissive: 0xffffff, emissiveMap: fileTex, emissiveIntensity: .12 });
   O.RadioLCD.material = new THREE.MeshBasicMaterial({ map: lcdTex, toneMapped: false });
   O.RadioLED.material = O.RadioLED.material.clone();
@@ -179,17 +182,19 @@ function say(who, msg, cls) {
   const s = $('subs'); s.innerHTML = '<b class="' + (cls || '') + '">' + who + '</b> ' + msg; s.classList.add('on');
   clearTimeout(subT); subT = setTimeout(() => s.classList.remove('on'), 5200);
 }
+const fmtTime = (t, tenths) => String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(Math.floor(t % 60)).padStart(2, '0') + (tenths ? '.' + Math.floor(t * 10 % 10) : '');
 const hooks = {
   toast,
   onRadio(who, msg, cls) { radioMsg = { who, msg }; ledT = performance.now() + 900; if (who !== 'YOU') squelch(); say(who, msg, cls) },
   onTag(ok) { beep(ok ? 1200 : 200, ok ? .12 : .25) },
   onEnd(r) {
     G.radioArmed = false;
-    let best = 0; try { const k = 'gt3d-best-' + G.P.id + '-' + selD; best = +localStorage.getItem(k) || 0; if (r.win && r.score > best) { best = r.score; localStorage.setItem(k, best) } } catch (e) {}
+    // no time limit: the score is how fast you made the arrest. Best = fastest catch per suspect and difficulty.
+    let best = 0, isBest = false; try { const k = 'gt3d-besttime-' + G.P.id + '-' + selD; best = +localStorage.getItem(k) || 0; if (r.win && (!best || r.time < best)) { best = r.time; isBest = true; localStorage.setItem(k, best) } } catch (e) {}
     setTimeout(() => {
       setView('room');
       const h = $('endTitle'); h.textContent = r.win ? 'SUSPECT APPREHENDED' : 'SUSPECT ESCAPED'; h.className = r.win ? 'win' : 'lose';
-      $('endSub').innerHTML = r.why + '<br><br>TIME ' + r.time.toFixed(1) + 's &nbsp; SCORE ' + r.score + (r.win ? ' &nbsp; BEST ' + best : '');
+      $('endSub').innerHTML = r.why + '<br><br>' + (r.win ? 'CATCH TIME ' + fmtTime(r.time, true) + (isBest ? ' &nbsp; NEW RECORD' : best ? ' &nbsp; BEST ' + fmtTime(best, true) : '') : 'CHASE TIME ' + fmtTime(r.time, true) + (best ? ' &nbsp; BEST CATCH ' + fmtTime(best, true) : ''));
       $('end').classList.remove('hide');
     }, 1200);
   }
@@ -319,7 +324,7 @@ function loop() {
     O.RadioLED.material.emissiveIntensity = k * 12; radioLight.intensity = k * .5; O.RadioLED.getWorldPosition(radioLight.position);
   }
   screenGlow.intensity = .7 + Math.sin(t * 13) * .05;
-  if (G) { const left = Math.max(0, 180 - G.now); $('clock').textContent = String(Math.floor(left / 60)).padStart(2, '0') + ':' + String(Math.floor(left % 60)).padStart(2, '0') }
+  if (G) $('clock').textContent = fmtTime(G.now);
   composer.render(); requestAnimationFrame(loop);
 }
 loop();
