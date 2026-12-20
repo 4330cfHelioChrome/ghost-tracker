@@ -134,7 +134,7 @@ function targetFor(name) {
   return { p, q: new THREE.Quaternion().setFromRotationMatrix(m) };
 }
 function setView(name, instant) {
-  mode = name; const T = targetFor(name);
+  mode = name; $('tip').style.display = 'none'; hoverGrp = null; const T = targetFor(name);
   tw.fromP.copy(camera.position); tw.fromQ.copy(camera.quaternion); tw.toP.copy(T.p); tw.toQ.copy(T.q); tw.t = instant ? 1 : 0;
   if (instant) { camera.position.copy(T.p); camera.quaternion.copy(T.q) }
   $('back').classList.toggle('hide', name === 'room'); if (name === 'laptop') $('subs').classList.remove('on'); $('hud').classList.toggle('hide', name !== 'room'); $('hint').classList.toggle('hide', name !== 'room' || !G);
@@ -194,8 +194,8 @@ const hooks = {
     setTimeout(() => {
       setView('room');
       const h = $('endTitle'); h.textContent = r.win ? 'SUSPECT APPREHENDED' : 'SUSPECT ESCAPED'; h.className = r.win ? 'win' : 'lose';
-      $('endSub').innerHTML = r.why + '<br><br>' + (r.win ? 'CATCH TIME ' + fmtTime(r.time, true) + (isBest ? ' &nbsp; NEW RECORD' : best ? ' &nbsp; BEST ' + fmtTime(best, true) : '') : 'CHASE TIME ' + fmtTime(r.time, true) + (best ? ' &nbsp; BEST CATCH ' + fmtTime(best, true) : ''));
-      $('end').classList.remove('hide');
+      const S = G.stats; $('endSub').innerHTML = r.why + '<br><br>' + (r.win ? 'CATCH TIME ' + fmtTime(r.time, true) + (isBest ? ' &nbsp; NEW RECORD' : best ? ' &nbsp; BEST ' + fmtTime(best, true) : '') : 'CHASE TIME ' + fmtTime(r.time, true) + (best ? ' &nbsp; BEST CATCH ' + fmtTime(best, true) : '')) + '<br><span style="color:var(--dim)">' + S.hacks + ' HACKS · ' + S.tags + ' TAGS · ' + S.miss + ' WRONG · ' + S.traces + ' TRACED · ' + S.dispatch + ' ORDERS</span>';
+      $('end').classList.remove('hide'); $('tip').style.display = 'none';
     }, 1200);
   }
 };
@@ -239,6 +239,7 @@ renderer.domElement.addEventListener('pointermove', ev => {
     if (hoverGrp) { cursor = 'pointer'; label = hoverGrp.userData.label }
   } else hoverGrp = null;
   renderer.domElement.style.cursor = cursor;
+  if (!$('briefing').classList.contains('hide') || !$('end').classList.contains('hide')) label = '';   // no room hints over overlays
   tip.textContent = label; tip.style.display = label ? 'block' : 'none'; tip.style.left = ev.clientX + 16 + 'px'; tip.style.top = ev.clientY + 12 + 'px';
 });
 renderer.domElement.addEventListener('click', ev => {
@@ -265,9 +266,9 @@ $('back').onclick = () => setView('room');
 function buildCards() {
   const box = $('cards'); box.innerHTML = '';
   VILLAINS.forEach((P, i) => {
-    let best = 0; try { best = +localStorage.getItem('gt3d-best-' + P.id + '-' + selD) || 0 } catch (e) {}
+    let best = 0; try { best = +localStorage.getItem('gt3d-besttime-' + P.id + '-' + selD) || 0 } catch (e) {}
     const b = document.createElement('button'); b.className = 'card' + (i === selV ? ' sel' : '');
-    b.innerHTML = '<div class="t">' + P.tag + ' · THREAT ' + '★'.repeat(P.stars) + '</div><div class="nm" style="color:' + P.color + '">' + P.name + '</div><div class="m">AGE ' + P.age + ' · ' + P.look + '</div><div class="d">' + P.trait + '</div>' + (best ? '<div class="best">BEST ' + best + '</div>' : '');
+    b.innerHTML = '<div class="t"><span>' + P.tag + '</span><span>' + '★'.repeat(P.stars) + '</span></div><div class="nm" style="color:' + P.color + '">' + P.name + '</div><div class="m">AGE ' + P.age + ' · ' + P.look + '</div><div class="d">' + P.trait + '</div>' + (best ? '<div class="best">BEST CATCH ' + fmtTime(best, true) + '</div>' : '');
     b.onclick = () => { selV = i; buildCards() }; box.appendChild(b);
   });
 }
@@ -283,7 +284,7 @@ function start() {
   setView('room'); actx = actx || (window.AudioContext ? new AudioContext() : null);
 }
 $('startBtn').onclick = start; $('retryBtn').onclick = start;
-$('menuBtn').onclick = () => { $('end').classList.add('hide'); $('briefing').classList.remove('hide'); buildCards() };
+$('menuBtn').onclick = () => { $('end').classList.add('hide'); $('briefing').classList.remove('hide'); $('tip').style.display = 'none'; buildCards() };
 buildCards();
 
 /* ---------- loop ---------- */
