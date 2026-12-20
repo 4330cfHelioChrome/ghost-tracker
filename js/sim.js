@@ -3,7 +3,6 @@
 
 export const W = 1000, H = 620, COLS = 10, ROWS = 6;
 const BASE = 4.5, CAR = 11, HWY = 22, SUB = 17, TUN = 11, POLICE = 12.5, POLICE_HWY = 22, CAP = 12;
-export const TIME_LIMIT = 180;
 export const CAM = { near: 6, far: 130, spread: 0.8, back: 10 };
 export const riverY = x => 310 + 16 * Math.sin(x / 110) + 8 * Math.sin(x / 47);
 export const FEED_TIME = 20;
@@ -313,8 +312,7 @@ export function createGame(vIndex, dIndex, hooks) {
 
   function end(win, why) {
     if (!G.running) return; G.running = false;
-    const left = Math.max(0, TIME_LIMIT - G.now);
-    G.result = { win, why, time: G.now, score: win ? Math.round((left * 10 + G.energy * 2) * (1 + dIndex * .25)) : 0 };
+    G.result = { win, why, time: G.now };   // no time limit: the catch time is the score
     hooks && hooks.onEnd && hooks.onEnd(G.result);
   }
 
@@ -343,7 +341,6 @@ export function createGame(vIndex, dIndex, hooks) {
     G.zones = G.zones.filter(z => z.until > G.now); G.spikes = G.spikes.filter(s => s.until > G.now);
     G.feeds = G.feeds.filter(f => f.until > G.now);
     if (!under) for (const p of G.police) if (Math.hypot(p.mv.x - v.x, p.mv.y - v.y) < CAP) return end(true, 'Patrol P' + p.id + ' made the arrest near ' + district(v.x, v.y) + '.');
-    if (G.now >= TIME_LIMIT) end(false, 'Time is up. The trail went cold.');
   };
   return G;
 }
