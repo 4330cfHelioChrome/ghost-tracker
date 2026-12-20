@@ -69,6 +69,7 @@ assets/ghost_tracker_bundle.blend   the Blender object bundle (one collection pe
 assets/room.glb            glTF export of the bundle
 assets/room.json           the same GLB as base64 inside JSON (what the web page loads)
 assets/street_bundle.blend / street.glb / street.json   the street kit, same three formats
+assets/favicon.svg         favicon (ghost with a CCTV lens eye); favicon-32.png and apple-touch-icon.png are PNG copies
 scripts/check.mjs          headless smoke test: runs every suspect/difficulty with all tools, validates room.json and street.json
 .github/workflows/pages.yml  CI: syntax + smoke test, then deploys to GitHub Pages
 ```
@@ -124,6 +125,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **Favicon.** Ghost with a CCTV lens eye in the GHOST_OS palette (SVG, plus 32 px and 180 px PNGs).
 - **v5: TRACE and calmer UI.** Pedestrians and cars glide between streets instead of popping in and out of feeds. Gate escapes paused for testing; the suspect roams and flees patrols. New TRACE meter and 2 s camera connect time stop the watch-every-camera strategy, and traffic lights and station locks now report sightings. Laptop and menus use a muted, flat palette with no glow.
 - **v4: real streets, no time limit.** The clock counts up and the catch time is the score (best time saved per suspect and difficulty). The CCTV city was rebuilt for realism: a Blender street kit (sedans, SUVs, taxis, city buses, police cars, e-scooters, pedestrians with umbrellas and backpacks, street lamps, Korean-style traffic lights that change and turn red under TRAFFIC CTRL, utility poles with sagging wires, trees, bus stops, vending machines, trash bags, bollards, rooftop AC units, water tanks and antennas). Asphalt and paving textures, raised sidewalks with curbs, double yellow center lines, stop lines, zebra crossings, speed bumps, manholes and puddles. Buildings got six facade styles, lit shop fronts with English shop signs, vertical neon blade signs, rooftop LED billboards, wall-mounted AC units and parapets. Alleys are narrow with buildings close to the kerb, and the city edge is closed by an outer ring of buildings. Rain, headlight beams, shop light on the pavement, a light-polluted sky and wet reflections.
 - **v3: GHOST_OS apps.** The laptop no longer shows everything at once: City Map, CCTV, Traffic, Metro, Ops and Intel are separate apps (dock or keys 1-6). CCTV feeds are now real 3D renders of a low-poly city (lit windows, neon, street lamps, animated pedestrians and cars, police lightbars) with lens grading. The map was redrawn with river, parks, building footprints, road casings, labels, grid and scale bar. Radio messages appear as an in-OS notification. GitHub Actions workflow for checks and Pages deploy.
