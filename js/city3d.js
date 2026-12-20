@@ -63,43 +63,74 @@ function pavingTex(a, b, tile) {
   g.globalAlpha = 1; speckle(g, 512, 512, 4000, ['#202428', '#5a5e62']); return tex(c);
 }
 // upper floors: 16 m wide x 14 m tall (4 bays x 4 floors). Returns {map, emissiveMap}
+// 6 styles: 0 office ribbon, 1 brick villa, 2 glass curtain wall, 3 white apartment, 4 tiled shop block, 5 concrete with fins
 function facadeTex(style, seed) {
-  const r = seeded(seed), S = 512, [c, g] = canvas(S, S), [e, h] = canvas(S, S);
-  const base = ['#4a4e54', '#6a4436', '#2e3c48', '#9a9a94', '#8a7a66', '#2c3036'][style];
+  const r = seeded(seed), S = 1024, [c, g] = canvas(S, S), [e, h] = canvas(S, S);
+  const base = ['#4a4e54', '#6a4436', '#2e3c48', '#9a9a94', '#7c705e', '#3a3e44'][style];
   g.fillStyle = base; g.fillRect(0, 0, S, S); h.fillStyle = '#000'; h.fillRect(0, 0, S, S);
-  if (style === 1) { g.fillStyle = 'rgba(0,0,0,.25)'; for (let y = 0; y < S; y += 6) { g.fillRect(0, y, S, 1); for (let x = (y / 6 % 2) * 7; x < S; x += 14) g.fillRect(x, y, 1, 6) } }   // brick
-  speckle(g, S, S, 3000, ['rgba(0,0,0,.5)', 'rgba(255,255,255,.2)']);
-  for (let i = 0; i < 10; i++) { const x = r() * S; const gr = g.createLinearGradient(0, 0, 0, S); gr.addColorStop(0, 'rgba(0,0,0,.25)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x, 0, 4 + r() * 10, S) }   // rain stains
   const bay = S / 4, fl = S / 4;
-  const warm = ['#ffd9a0', '#ffc77a', '#ffe9c8', '#fff4dc'], cool = ['#d8ecff', '#bfe0ff', '#e8f4ff'], tv = '#7fb4ff';
+  if (style === 1) { g.fillStyle = 'rgba(0,0,0,.22)'; for (let y = 0; y < S; y += 10) { g.fillRect(0, y, S, 2); for (let x = (y / 10 % 2) * 12; x < S; x += 24) g.fillRect(x, y, 2, 10) } }   // brick courses
+  if (style === 4) { g.strokeStyle = 'rgba(0,0,0,.18)'; g.lineWidth = 2; for (let y = 0; y < S; y += 22) { g.beginPath(); g.moveTo(0, y); g.lineTo(S, y); g.stroke() } for (let x = 0; x < S; x += 44) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, S); g.stroke() } }   // ceramic tiles
+  if (style === 5 || style === 0) { g.strokeStyle = 'rgba(0,0,0,.2)'; g.lineWidth = 2; for (let x = 0; x < S; x += bay / 2) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, S); g.stroke() } }   // panel joints
+  speckle(g, S, S, 9000, ['rgba(0,0,0,.45)', 'rgba(255,255,255,.18)'], 2);
+  for (let i = 0; i < 16; i++) { const x = r() * S, gr = g.createLinearGradient(0, 0, 0, S); gr.addColorStop(0, 'rgba(0,0,0,.28)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x, 0, 6 + r() * 16, S) }   // rain streaks
+  // spandrel bands between floors
+  for (let f = 0; f < 4; f++) { const y = f * fl; g.fillStyle = style === 2 ? '#1b2632' : 'rgba(0,0,0,.18)'; g.fillRect(0, y, S, fl * .14); g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(0, y + fl * .14, S, 3) }
+  const warm = ['#ffd9a0', '#ffc77a', '#ffe9c8', '#fff4dc', '#ffcf9a'], cool = ['#d8ecff', '#bfe0ff', '#e8f4ff'], tv = '#7fb4ff';
   for (let f = 0; f < 4; f++) for (let b = 0; b < 4; b++) {
     const x0 = b * bay, y0 = f * fl;
     let wx, wy, ww, wh;
-    if (style === 0) { wx = x0; wy = y0 + fl * .3; ww = bay; wh = fl * .5 }               // office ribbon windows
-    else if (style === 2) { wx = x0 + 3; wy = y0 + 3; ww = bay - 6; wh = fl - 6 }          // curtain wall
-    else if (style === 5) { wx = x0 + bay * .3; wy = y0 + fl * .15; ww = bay * .4; wh = fl * .7 }
-    else { wx = x0 + bay * .2; wy = y0 + fl * .22; ww = bay * .6; wh = fl * .55 }
-    const on = r() < (style === 2 ? .45 : style === 5 ? .2 : .38), light = r() < .12 ? tv : style === 0 || style === 2 ? pick(cool) : pick(warm);
-    g.fillStyle = style === 2 ? '#0d1a26' : '#0a0e12'; g.fillRect(wx, wy, ww, wh);
+    if (style === 0) { wx = x0; wy = y0 + fl * .3; ww = bay; wh = fl * .5 }
+    else if (style === 2) { wx = x0 + 6; wy = y0 + fl * .16; ww = bay - 12; wh = fl * .8 }
+    else if (style === 5) { wx = x0 + bay * .3; wy = y0 + fl * .2; ww = bay * .4; wh = fl * .66 }
+    else if (style === 3) { wx = x0 + bay * .12; wy = y0 + fl * .22; ww = bay * .76; wh = fl * .6 }
+    else { wx = x0 + bay * .2; wy = y0 + fl * .25; ww = bay * .6; wh = fl * .52 }
+    const on = r() < (style === 2 ? .42 : style === 5 ? .22 : .38), light = r() < .12 ? tv : style === 0 || style === 2 ? pick(cool) : pick(warm);
+    // dark glass with a faint sky reflection
+    const gl = g.createLinearGradient(wx, wy, wx + ww, wy + wh); gl.addColorStop(0, style === 2 ? '#22344a' : '#1a222c'); gl.addColorStop(.5, '#0a0e14'); gl.addColorStop(1, '#141b24'); g.fillStyle = gl; g.fillRect(wx, wy, ww, wh);
     if (on) {
-      const gr = g.createLinearGradient(0, wy, 0, wy + wh); gr.addColorStop(0, light); gr.addColorStop(1, '#3a2a1a'); g.fillStyle = gr; g.fillRect(wx, wy, ww, wh);
-      h.fillStyle = light; h.globalAlpha = .5 + r() * .5; h.fillRect(wx, wy, ww, wh); h.globalAlpha = 1;
-      if (r() < .5) { const cc = r() < .5 ? 'rgba(60,30,20,.7)' : 'rgba(20,30,50,.6)'; g.fillStyle = h.fillStyle = cc; const cw = ww * (.2 + r() * .3); g.fillRect(wx, wy, cw, wh); h.fillRect(wx, wy, cw, wh); g.fillRect(wx + ww - cw * .8, wy, cw * .8, wh); h.fillRect(wx + ww - cw * .8, wy, cw * .8, wh) }   // curtains
-      if (r() < .25) { g.fillStyle = h.fillStyle = 'rgba(0,0,0,.75)'; g.fillRect(wx + ww * .4, wy + wh * .45, ww * .14, wh * .55); h.fillRect(wx + ww * .4, wy + wh * .45, ww * .14, wh * .55) }   // someone inside
-    } else { g.fillStyle = 'rgba(120,150,180,.08)'; g.fillRect(wx, wy, ww * .5, wh) }   // sky reflection
+      const gr = g.createLinearGradient(0, wy, 0, wy + wh); gr.addColorStop(0, light); gr.addColorStop(1, '#4a3420'); g.fillStyle = gr; g.fillRect(wx, wy, ww, wh);
+      h.fillStyle = light; h.globalAlpha = .45 + r() * .5; h.fillRect(wx, wy, ww, wh); h.globalAlpha = 1;
+      const deco = r();
+      if (deco < .3) { g.fillStyle = h.fillStyle = 'rgba(0,0,0,.32)'; for (let y = wy + 6; y < wy + wh * (.4 + r() * .6); y += 8) { g.fillRect(wx, y, ww, 3); h.fillRect(wx, y, ww, 3) } }   // half-drawn blinds
+      else if (deco < .6) { const cc = r() < .5 ? 'rgba(70,35,20,.7)' : 'rgba(25,35,55,.6)'; g.fillStyle = h.fillStyle = cc; const cw = ww * (.18 + r() * .25); g.fillRect(wx, wy, cw, wh); h.fillRect(wx, wy, cw, wh); g.fillRect(wx + ww - cw * .8, wy, cw * .8, wh); h.fillRect(wx + ww - cw * .8, wy, cw * .8, wh) }   // curtains
+      if (r() < .2) { g.fillStyle = h.fillStyle = 'rgba(0,0,0,.75)'; const px = wx + ww * (.2 + r() * .6); g.fillRect(px, wy + wh * .42, ww * .1, wh * .58); h.fillRect(px, wy + wh * .42, ww * .1, wh * .58); g.beginPath(); g.arc(px + ww * .05, wy + wh * .36, ww * .045, 0, 7); g.fill(); h.beginPath(); h.arc(px + ww * .05, wy + wh * .36, ww * .045, 0, 7); h.fill() }   // someone inside
+      if (r() < .15) { g.fillStyle = h.fillStyle = 'rgba(20,30,20,.8)'; g.fillRect(wx + ww * .05, wy + wh * .7, ww * .18, wh * .3); h.fillRect(wx + ww * .05, wy + wh * .7, ww * .18, wh * .3) }   // pot plant on the sill
+    } else { g.fillStyle = 'rgba(150,175,205,.10)'; g.beginPath(); g.moveTo(wx, wy + wh); g.lineTo(wx + ww * .55, wy); g.lineTo(wx + ww * .8, wy); g.lineTo(wx + ww * .25, wy + wh); g.fill() }   // diagonal glint
+    // reveal: the wall casts a shadow into the window on top and left, so it reads as set back
+    if (style !== 2) { g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(wx, wy, ww, 7); g.fillRect(wx, wy, 6, wh); h.fillStyle = 'rgba(0,0,0,.6)'; h.fillRect(wx, wy, ww, 7); h.fillRect(wx, wy, 6, wh) }
     // frames / mullions
-    g.strokeStyle = style === 2 ? '#3b4a58' : style === 3 ? '#c8c8c2' : '#14171b'; g.lineWidth = style === 2 ? 3 : 4; g.strokeRect(wx, wy, ww, wh);
-    g.beginPath(); g.moveTo(wx + ww / 2, wy); g.lineTo(wx + ww / 2, wy + wh); if (style !== 2) { g.moveTo(wx, wy + wh * .3); g.lineTo(wx + ww, wy + wh * .3) } g.lineWidth = 2; g.stroke();
-    if (style === 3 || style === 1) { g.fillStyle = 'rgba(200,200,195,.8)'; g.fillRect(wx - 6, wy + wh, ww + 12, 5); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(wx - 6, wy + wh + 5, ww + 12, 4) }   // sills / balcony
+    const fc = style === 2 ? '#3b4a58' : style === 3 ? '#d8d8d2' : style === 1 ? '#e0ddd4' : '#14171b';
+    g.strokeStyle = fc; g.lineWidth = style === 2 ? 5 : 6; g.strokeRect(wx, wy, ww, wh);
+    g.beginPath(); g.moveTo(wx + ww / 2, wy); g.lineTo(wx + ww / 2, wy + wh); if (style !== 2) { g.moveTo(wx, wy + wh * .3); g.lineTo(wx + ww, wy + wh * .3) } g.lineWidth = 3; g.stroke();
+    if (style === 1 || style === 4) { g.fillStyle = 'rgba(205,205,198,.85)'; g.fillRect(wx - 10, wy + wh, ww + 20, 9); g.fillStyle = 'rgba(0,0,0,.4)'; g.fillRect(wx - 10, wy + wh + 9, ww + 20, 8) }   // stone sills
+    if (style === 1 || style === 5) { g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(wx + ww + 8, wy + wh * .2, 14, 10) }   // vent grille
     if (style === 4 && on && r() < .5) {   // upper-floor window lettering, very Seoul
-      const col = pick(NEON); h.fillStyle = g.fillStyle = col; h.font = g.font = `700 ${Math.floor(wh * .32)}px Rajdhani, Arial, sans-serif`; g.textAlign = h.textAlign = 'center';
+      const col = pick(NEON); h.fillStyle = g.fillStyle = col; h.font = g.font = `700 ${Math.floor(wh * .3)}px Rajdhani, Arial, sans-serif`; g.textAlign = h.textAlign = 'center';
       const word = pick(['DENTAL', 'ACADEMY', 'PILATES', 'LAW', 'ENGLISH', 'MATH', 'CLINIC', 'TAX']);
       g.fillText(word, wx + ww / 2, wy + wh * .62); h.fillText(word, wx + ww / 2, wy + wh * .62);
     }
   }
-  if (style === 5) { g.fillStyle = 'rgba(0,0,0,.4)'; for (let x = 0; x < S; x += bay / 2) g.fillRect(x, 0, 5, S) }   // fins
-  g.fillStyle = 'rgba(0,0,0,.3)'; for (let f = 0; f < 4; f++) g.fillRect(0, f * fl, S, 3);   // floor slabs
+  if (style === 5) { for (let x = 0; x < S; x += bay / 2) { g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(x, 0, 10, S); g.fillStyle = 'rgba(255,255,255,.07)'; g.fillRect(x + 10, 0, 3, S) } }   // fins
+  if (style === 2) { g.fillStyle = '#4a5a68'; for (let x = 0; x < S; x += bay) g.fillRect(x, 0, 6, S) }   // curtain-wall mullions
   return { map: tex(c), emissiveMap: tex(e) };
+}
+// 2nd/3rd floor signboards: 12 lit boxes, each 512 x 96 px (8 m x 1.5 m)
+const UPPER_SIGNS = ['DENTAL CLINIC', 'ENGLISH ACADEMY', 'TAEKWONDO', 'PILATES', 'REAL ESTATE', 'STUDY CAFE', 'ORIENTAL CLINIC', 'LAW OFFICE', 'PC ROOM 24H', 'KARAOKE', 'MATH ACADEMY', 'EYE CLINIC'];
+function signAtlas() {
+  const [c, g] = canvas(1024, 576);
+  UPPER_SIGNS.forEach((t, i) => {
+    const x = (i % 2) * 512, y = Math.floor(i / 2) * 96, pal = [['#f4f2ea', '#1f4fa8'], ['#1f4fa8', '#ffffff'], ['#c8202a', '#ffffff'], ['#f4f2ea', '#c8202a'], ['#123c2a', '#e8f0d8'], ['#2a2a2e', '#ffd23d']][i % 6];
+    g.fillStyle = pal[0]; g.fillRect(x + 2, y + 4, 508, 88); g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = 4; g.strokeRect(x + 4, y + 6, 504, 84);
+    g.fillStyle = pal[1]; g.font = '700 54px Rajdhani, Arial Narrow, Arial, sans-serif'; g.textAlign = 'center'; g.fillText(t, x + 256, y + 66);
+    g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(x + 2, y + 70, 508, 22);
+  });
+  return tex(c, false);
+}
+function railTex() {   // balcony railing: bars with see-through gaps (alpha)
+  const [c, g] = canvas(64, 64); g.clearRect(0, 0, 64, 64); g.fillStyle = '#3a3e44';
+  g.fillRect(0, 0, 64, 7); g.fillRect(0, 58, 64, 6); for (let x = 2; x < 64; x += 8) g.fillRect(x, 0, 3, 64);
+  return tex(c);
 }
 // ground floors: 8 rows, each 16 m wide (2 shops) x 4 m tall, 64 px per metre
 function shopAtlas() {
@@ -344,6 +375,16 @@ export function createCity(kitRoot) {
   const styles = [0, 1, 2, 3, 4, 5].map(s => facadeTex(s, 3 + s * 7));
   const shops = shopAtlas(), blades = bladeAtlas(), boards = billboardTex();
   const SH = 4.2;   // shop band height
+  const ledgeB = new Builder(), balcB = new Builder(), railB = new Builder(), usignB = new Builder(), pipeB = new Builder();
+  // a box running along a wall from a to c, between heights y0..y1, sticking out o0..o1 metres
+  const along = (B, a, c, nx, nz, y0, y1, o0, o1) => {
+    const A0 = [a[0] + nx * o0, a[1] + nz * o0], A1 = [a[0] + nx * o1, a[1] + nz * o1], C0 = [c[0] + nx * o0, c[1] + nz * o0], C1 = [c[0] + nx * o1, c[1] + nz * o1];
+    B.quad([A1[0], y0, A1[1]], [C1[0], y0, C1[1]], [C1[0], y1, C1[1]], [A1[0], y1, A1[1]]);
+    B.quad([A0[0], y1, A0[1]], [C0[0], y1, C0[1]], [C1[0], y1, C1[1]], [A1[0], y1, A1[1]]);
+    B.quad([A0[0], y0, A0[1]], [C0[0], y0, C0[1]], [C1[0], y0, C1[1]], [A1[0], y0, A1[1]]);
+    B.quad([A0[0], y0, A0[1]], [A1[0], y0, A1[1]], [A1[0], y1, A1[1]], [A0[0], y1, A0[1]]);
+    B.quad([C0[0], y0, C0[1]], [C1[0], y0, C1[1]], [C1[0], y1, C1[1]], [C0[0], y1, C0[1]]);
+  };
   const upper = styles.map(() => new Builder()), awn = new Builder(), shopB = new Builder(), roofs = new Builder(), cornice = new Builder(), bladeB = new Builder(), boardB = new Builder();
   const wallAC = new Inst(scene, kit('WallAC'), 1600), roofAC = new Inst(scene, kit('RoofAC'), 400), tank = new Inst(scene, kit('WaterTank'), 160), mast = new Inst(scene, kit('Antenna'), 120);
   const spill = [];   // shop light on the pavement
@@ -352,7 +393,9 @@ export function createCity(kitRoot) {
     const style = Math.floor(seeded(i * 13 + 1)() * 6), h = Math.max(SH + 6, b.h), P = b.pts.map(p => [p[0], p[1]]), U = upper[style];
     let acc = 0;
     for (let k = 0; k < 4; k++) {
-      const a = P[k], c = P[(k + 1) % 4], L = Math.hypot(c[0] - a[0], c[1] - a[1]), tx = (c[0] - a[0]) / L, tz = (c[1] - a[1]) / L, nx = tz, nz = -tx;
+      const a = P[k], c = P[(k + 1) % 4], L = Math.hypot(c[0] - a[0], c[1] - a[1]), tx = (c[0] - a[0]) / L, tz = (c[1] - a[1]) / L;
+      // outward normal, checked against the block centre (a few outlines wind the other way)
+      const bcx = (P[0][0] + P[1][0] + P[2][0] + P[3][0]) / 4, bcz = (P[0][1] + P[1][1] + P[2][1] + P[3][1]) / 4, og = Math.sign(tz * ((a[0] + c[0]) / 2 - bcx) - tx * ((a[1] + c[1]) / 2 - bcz)) || 1, nx = tz * og, nz = -tx * og;
       U.quad([a[0], SH, a[1]], [c[0], SH, c[1]], [c[0], h, c[1]], [a[0], h, a[1]], [[acc / 16, 0], [(acc + L) / 16, 0], [(acc + L) / 16, (h - SH) / 14], [acc / 16, (h - SH) / 14]]);
       // shop fronts in 8 m units, each picks a shop from the atlas
       for (let s = 0; s < L - .5; s += 8) {
@@ -385,7 +428,40 @@ export function createCity(kitRoot) {
         bladeB.quad([p0[0], y0, p0[1]], [p1[0], y0, p1[1]], [p1[0], y1, p1[1]], [p0[0], y1, p0[1]], [[u0, 1 - vv], [u1, 1 - vv], [u1, 1], [u0, 1]]);
         bladeB.quad([p1[0], y0, p1[1]], [p0[0], y0, p0[1]], [p0[0], y1, p0[1]], [p1[0], y1, p1[1]], [[u0, 1 - vv], [u1, 1 - vv], [u1, 1], [u0, 1]]);
       }
+      // floor ledges on offices, apartments and tiled blocks
+      if (style === 0 || style === 3 || style === 4 || style === 5) for (let f = SH + 3.5; f < h - 1.5; f += 3.5) along(ledgeB, a, c, nx, nz, f - .12, f + .1, 0, .22);
+      // balconies with railings on villas and apartments, lined up with the window bays of the texture
+      if (style === 1 || style === 3) for (let f = SH + .02; f + 3 < h; f += 3.5) for (let s = (4 - acc % 4) % 4; s + 4 <= L - .3; s += 4) {
+        if (R() > (style === 3 ? .7 : .4)) continue;
+        const p0 = [a[0] + tx * (s + .25), a[1] + tz * (s + .25)], p1 = [a[0] + tx * (s + 3.75), a[1] + tz * (s + 3.75)], D = style === 3 ? 1.1 : .8;
+        along(balcB, p0, p1, nx, nz, f, f + .18, 0, D);
+        const F0 = [p0[0] + nx * D, p0[1] + nz * D], F1 = [p1[0] + nx * D, p1[1] + nz * D];
+        railB.quad([F0[0], f + .18, F0[1]], [F1[0], f + .18, F1[1]], [F1[0], f + 1.2, F1[1]], [F0[0], f + 1.2, F0[1]], [[0, 0], [3.5, 0], [3.5, 1], [0, 1]]);
+        railB.quad([p0[0], f + .18, p0[1]], [F0[0], f + .18, F0[1]], [F0[0], f + 1.2, F0[1]], [p0[0], f + 1.2, p0[1]], [[0, 0], [D, 0], [D, 1], [0, 1]]);
+        railB.quad([p1[0], f + .18, p1[1]], [F1[0], f + .18, F1[1]], [F1[0], f + 1.2, F1[1]], [p1[0], f + 1.2, p1[1]], [[0, 0], [D, 0], [D, 1], [0, 1]]);
+      }
+      // lit signboards on the 2nd and 3rd floors: academies, clinics, PC rooms stacked over the shops
+      if (L > 9 && style !== 2) for (let s = 1; s + 7 < L; s += 8) for (const [y0, pr] of [[SH + .7, .38], [SH + 4.2, .18]]) {
+        if (y0 + 1.6 > h - .5 || R() > pr) continue;
+        const i = Math.floor(R() * 12), u0 = (i % 2) * .5, v1 = 1 - Math.floor(i / 2) / 6, v0 = v1 - 1 / 6, sw = 5.5 + R() * 1.5;
+        // build it from the reader's point of view: front face outward, text running to the reader's right
+        const mx = a[0] + tx * (s + sw / 2), mz = a[1] + tz * (s + sw / 2);
+        const ox = nx, oz = nz, rx = oz, rz = -ox;
+        const L0 = [mx + ox * .22 - rx * sw / 2, mz + oz * .22 - rz * sw / 2], R0 = [mx + ox * .22 + rx * sw / 2, mz + oz * .22 + rz * sw / 2];
+        usignB.quad([L0[0], y0, L0[1]], [R0[0], y0, R0[1]], [R0[0], y0 + 1.4, R0[1]], [L0[0], y0 + 1.4, L0[1]], [[u0, v0], [u0 + .5, v0], [u0 + .5, v1], [u0, v1]]);
+        along(pipeB, [a[0] + tx * s, a[1] + tz * s], [a[0] + tx * (s + sw), a[1] + tz * (s + sw)], nx, nz, y0 + 1.4, y0 + 1.5, 0, .24);   // box lid
+      }
+      // drain pipe down one corner
+      if (R() < .5) { const q0 = [a[0] + tx * .35, a[1] + tz * .35], q1 = [a[0] + tx * .5, a[1] + tz * .5]; along(pipeB, q0, q1, nx, nz, .3, h, .02, .17) }
       acc += L;
+    }
+    // penthouse / stair tower set back on taller roofs
+    if (h > 20 && R() < .6) {
+      const cxp = (P[0][0] + P[1][0] + P[2][0] + P[3][0]) / 4, czp = (P[0][1] + P[1][1] + P[2][1] + P[3][1]) / 4, k2 = .45 + R() * .2, ph = 3.2 + R() * 1.5;
+      const Q = P.map(p => [cxp + (p[0] - cxp) * k2, czp + (p[1] - czp) * k2]); let ac = 0;
+      for (let k = 0; k < 4; k++) { const a = Q[k], c = Q[(k + 1) % 4], L = Math.hypot(c[0] - a[0], c[1] - a[1]);
+        U.quad([a[0], h, a[1]], [c[0], h, c[1]], [c[0], h + ph, c[1]], [a[0], h + ph, a[1]], [[ac / 16, .5], [(ac + L) / 16, .5], [(ac + L) / 16, .5 + ph / 14], [ac / 16, .5 + ph / 14]]); ac += L }
+      roofs.quad([Q[0][0], h + ph, Q[0][1]], [Q[3][0], h + ph, Q[3][1]], [Q[2][0], h + ph, Q[2][1]], [Q[1][0], h + ph, Q[1][1]]);
     }
     roofs.quad([P[0][0], h, P[0][1]], [P[3][0], h, P[3][1]], [P[2][0], h, P[2][1]], [P[1][0], h, P[1][1]]);
     // rooftop clutter
@@ -397,15 +473,19 @@ export function createCity(kitRoot) {
     // rooftop LED billboards on some buildings
     if (R() < .22) {
       const a = P[0], c = P[1], ad = Math.floor(R() * 4), u0 = (ad % 2) * .5, v0 = ad < 2 ? .5 : 0, mx = (a[0] + c[0]) / 2, mz = (a[1] + c[1]) / 2, L = Math.hypot(c[0] - a[0], c[1] - a[1]), tx = (c[0] - a[0]) / L, tz = (c[1] - a[1]) / L, bw = Math.min(14, L * .8);
-      const p = [mx - tx * bw / 2, mz - tz * bw / 2], q = [mx + tx * bw / 2, mz + tz * bw / 2];
+      const bcx = (P[0][0] + P[1][0] + P[2][0] + P[3][0]) / 4, bcz = (P[0][1] + P[1][1] + P[2][1] + P[3][1]) / 4, og = Math.sign(tz * (mx - bcx) - tx * (mz - bcz)) || 1, rx = -tx * og, rz = -tz * og;   // reader's right
+      const p = [mx - rx * bw / 2, mz - rz * bw / 2], q = [mx + rx * bw / 2, mz + rz * bw / 2];
       boardB.quad([p[0], h + 1.5, p[1]], [q[0], h + 1.5, q[1]], [q[0], h + 1.5 + bw / 2, q[1]], [p[0], h + 1.5 + bw / 2, p[1]], [[u0, v0], [u0 + .5, v0], [u0 + .5, v0 + .5], [u0, v0 + .5]]);
     }
   });
   styles.forEach((t, i) => scene.add(new THREE.Mesh(upper[i].geo(), new THREE.MeshStandardMaterial({ map: t.map, emissiveMap: t.emissiveMap, emissive: 0xffffff, emissiveIntensity: 1.25, roughness: .75, metalness: i === 2 ? .3 : 0 }))));
   scene.add(new THREE.Mesh(shopB.geo(), new THREE.MeshStandardMaterial({ map: shops.map, emissiveMap: shops.emissiveMap, emissive: 0xffffff, emissiveIntensity: 1.5, roughness: .4, metalness: .1 })));
+  scene.add(new THREE.Mesh(ledgeB.geo(), std(0x3c3f44, { side: THREE.DoubleSide })), new THREE.Mesh(balcB.geo(), std(0x6a6c6e, { side: THREE.DoubleSide })), new THREE.Mesh(pipeB.geo(), std(0x2a2d31, { side: THREE.DoubleSide, roughness: .6, metalness: .3 })));
+  scene.add(new THREE.Mesh(railB.geo(), std(0xffffff, { map: railTex(), alphaTest: .5, side: THREE.DoubleSide, roughness: .5, metalness: .4 })));
+  scene.add(new THREE.Mesh(usignB.geo(), new THREE.MeshBasicMaterial({ map: signAtlas(), color: 0xc8c8c8 })));
   { const aw = awningTex(); aw.wrapS = THREE.RepeatWrapping; scene.add(new THREE.Mesh(awn.geo(), std(0xffffff, { map: aw, side: THREE.DoubleSide, emissive: 0x2a1a10, roughness: .9 }))) }
   scene.add(new THREE.Mesh(roofs.geo(), std(0x2a2d31, { side: THREE.DoubleSide })), new THREE.Mesh(cornice.geo(), std(0x2e3135, { side: THREE.DoubleSide })));
-  scene.add(new THREE.Mesh(bladeB.geo(), new THREE.MeshBasicMaterial({ map: blades, side: THREE.DoubleSide })));
+  scene.add(new THREE.Mesh(bladeB.geo(), new THREE.MeshBasicMaterial({ map: blades })));   // two one-sided faces, so neither side reads mirrored
   scene.add(new THREE.Mesh(boardB.geo(), new THREE.MeshBasicMaterial({ map: boards, side: THREE.DoubleSide })));
   // light spilling out of shop windows onto the pavement
   const gTex = glowTex(), spillM = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: gTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .28 }), spill.length);
