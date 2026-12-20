@@ -4,7 +4,9 @@
 export const W = 1000, H = 620, COLS = 10, ROWS = 6;
 const BASE = 4.5, CAR = 11, HWY = 22, SUB = 17, TUN = 11, POLICE = 12.5, POLICE_HWY = 22, CAP = 12;
 export const TIME_LIMIT = 180;
-export const CAM = { near: 6, far: 160, spread: 0.8, back: 14 };
+export const CAM = { near: 6, far: 130, spread: 0.8, back: 10 };
+export const riverY = x => 310 + 16 * Math.sin(x / 110) + 8 * Math.sin(x / 47);
+export const FEED_TIME = 20;
 export const nid = (c, r) => r * COLS + c;
 
 export function rng(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } }
@@ -141,15 +143,15 @@ export function createGame(vIndex, dIndex, hooks) {
   for (let i = 0; i < 3; i++) { const n = cands.splice(Math.floor(Math.random() * cands.length), 1)[0] || nodes[(i * 17 + 5) % N]; G.police.push({ id: i + 1, mv: mover(n.id), order: null, wait: 0 }) }
   // pedestrians and traffic
   const walk = edges.filter(e => e.type === 'alley' || e.type === 'road'), drive = edges.filter(e => e.type === 'road' || e.type === 'hwy');
-  for (let i = 0; i < 260; i++) {
-    const car = i < 70, e = (car ? drive : walk)[Math.floor(Math.random() * (car ? drive : walk).length)];
+  for (let i = 0; i < 520; i++) {
+    const car = i < 95, e = (car ? drive : walk)[Math.floor(Math.random() * (car ? drive : walk).length)];
     const fwd = Math.random() < .5;
     G.npcs.push({ car, e, from: fwd ? e.a : e.b, to: fwd ? e.b : e.a, t: Math.random(), x: 0, y: 0,
       spd: car ? (e.type === 'hwy' ? 24 : 11) + Math.random() * 5 : 2.5 + Math.random() * 3.5, col: NPC_COLS[i % NPC_COLS.length], side: (Math.random() - .5) * (car ? 5 : 9), wait: 0 });
   }
   // free opening intel: the nearest camera already has him in view
   const firstCam = nearestNode(nodes[sn].x, nodes[sn].y, n => n.cam && camSees(n, nodes[sn].x, nodes[sn].y)) || nearestNode(nodes[sn].x, nodes[sn].y, n => n.cam);
-  openFeed(firstCam, 20);
+  G.lastOpened = openFeed(firstCam, 25);
   say('HQ', 'Operation open. ' + P.name + ' was last reported near ' + place(nodes[sn]) + '. ' + firstCam.camId + ' is already patched to your laptop.', 'w');
   say('HQ', 'Find him on a feed and click him to tag. Patrols follow your tags.', 'c');
 
@@ -301,7 +303,7 @@ export function createGame(vIndex, dIndex, hooks) {
     if (key === 'cctv') {
       const n = node.cam ? node : nearestNode(node.x, node.y, q => q.cam, 60);
       if (!n) { hooks.toast('NO CAMERA THERE'); return false }
-      if (!spend(15)) return false; openFeed(n, 15); return true;
+      if (!spend(15)) return false; const f = openFeed(n, FEED_TIME); G.lastOpened = f; return true;
     }
     if (key === 'traffic') { if (!spend(20)) return false; G.zones.push({ kind: 'traffic', x: node.x, y: node.y, r: 95, until: G.now + 10 }); say('TRAFFIC', 'All lights around ' + place(node) + ' forced red for 10s.', 'c'); return true }
     if (key === 'lock') { if (!node.st) { hooks.toast('STATIONS ONLY'); return false } if (!spend(30)) return false; G.locks[node.id] = G.now + 18; say('METRO', place(node) + ' station closed. Shutters down for 18s.', 'c'); return true }
