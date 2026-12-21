@@ -103,7 +103,7 @@ function overlay(g, G, s, L) {
     g.beginPath(); g.moveTo(B.x, B.y); g.arc(B.x, B.y, CAM.far, n.heading - a, n.heading + a); g.closePath(); g.fill(); g.stroke();
     g.fillStyle = UI.cyan; g.font = `700 ${px(12)}px ${MONO}`; g.textAlign = 'center'; g.fillText(n.camId, n.x, n.y + px(22));
   }
-  if (L.tips) for (const t of G.tips) { const a = 1 - (now - t.t) / 25; g.strokeStyle = `rgba(210,169,106,${a})`; g.setLineDash([px(3), px(6)]); g.lineWidth = px(1.5); g.beginPath(); g.arc(t.x, t.y, t.r, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = `rgba(210,169,106,${a})`; g.font = `600 ${px(12)}px ${MONO}`; g.textAlign = 'center'; g.fillText('CITIZEN TIP', t.x, t.y - t.r - px(5)) }
+  if (L.tips) for (const t of G.tips) { const a = Math.max(0, 1 - (now - t.t) / (t.kind === 'tap' ? 40 : 25)); g.strokeStyle = `rgba(210,169,106,${a})`; g.setLineDash([px(3), px(6)]); g.lineWidth = px(1.5); g.beginPath(); g.arc(t.x, t.y, t.r, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = `rgba(210,169,106,${a})`; g.font = `600 ${px(12)}px ${MONO}`; g.textAlign = 'center'; g.fillText(t.kind === 'tap' ? 'PHONE TAP · HEADING HERE?' : 'CITIZEN TIP', t.x, t.y - t.r - px(5)) }
   if (L.locks) for (const k in G.locks) if (G.locks[k] > now) { const n = nodes[k]; g.strokeStyle = UI.red; g.lineWidth = px(3); g.beginPath(); g.arc(n.x, n.y, px(13), 0, 7); g.moveTo(n.x - px(8), n.y - px(8)); g.lineTo(n.x + px(8), n.y + px(8)); g.moveTo(n.x + px(8), n.y - px(8)); g.lineTo(n.x - px(8), n.y + px(8)); g.stroke(); g.fillStyle = UI.red; g.font = `700 ${px(12)}px ${MONO}`; g.textAlign = 'center'; g.fillText('CLOSED ' + Math.ceil(G.locks[k] - now) + 's', n.x, n.y + px(28)) }
   if (L.spikes) for (const sp of G.spikes) { const n = nodes[sp.node]; g.fillStyle = UI.red; g.beginPath(); g.moveTo(n.x - px(10), n.y + px(6)); for (let i = 0; i < 4; i++) { g.lineTo(n.x - px(7.5) + i * px(5), n.y - px(6)); g.lineTo(n.x - px(5) + i * px(5), n.y + px(6)) } g.fill() }
   if (L.fix && G.lastKnown) {
@@ -113,6 +113,7 @@ function overlay(g, G, s, L) {
     g.beginPath(); g.moveTo(lk.x - px(5), lk.y); g.lineTo(lk.x + px(5), lk.y); g.moveTo(lk.x, lk.y - px(5)); g.lineTo(lk.x, lk.y + px(5)); g.stroke();
     g.fillStyle = '#ff8b9c'; g.font = `600 ${px(12)}px ${MONO}`; g.textAlign = 'center'; g.fillText('LAST FIX ' + Math.floor(age) + 's', lk.x, lk.y - px(14));
   }
+  if (L.police && G.chase) { const p = G.chase.p, k = (now * 2) % 1; g.strokeStyle = `rgba(207,111,111,${1 - k})`; g.lineWidth = px(2); g.beginPath(); g.arc(p.mv.x, p.mv.y, px(12 + k * 26), 0, 7); g.stroke() }
   if (L.police) for (const p of G.police) {
     if (p.order != null) { const n = nodes[p.order]; g.strokeStyle = 'rgba(127,159,200,.75)'; g.setLineDash([px(4), px(4)]); g.lineWidth = px(1.3); g.beginPath(); g.moveTo(p.mv.x, p.mv.y); g.lineTo(n.x, n.y); g.stroke(); g.setLineDash([]); g.strokeRect(n.x - px(7), n.y - px(7), px(14), px(14)) }
     const e = p.mv.e, ang = e ? Math.atan2(nodes[p.mv.to].y - nodes[p.mv.from].y, nodes[p.mv.to].x - nodes[p.mv.from].x) : -Math.PI / 2;
@@ -183,8 +184,15 @@ export function createLaptop(onAction) {
     g.fillStyle = UI.dim; g.font = '16px ' + MONO; g.fillText('/  ' + app.name, x + 14, 32);
     if (!G) return;
     const lk = G.lastKnown, cold = lk ? G.now - lk.t : 999, fix = cold < 6;
+    if (G.chase) {   // pursuit outranks everything else on the bar
+      const c = G.chase, v = G.v.mv, d = Math.hypot(c.p.mv.x - v.x, c.p.mv.y - v.y), on = Math.sin(G.now * 8) > 0, pw = 360, pxx = SW / 2 - pw / 2;
+      g.fillStyle = on ? 'rgba(207,111,111,.32)' : 'rgba(207,111,111,.14)'; g.fillRect(pxx, 9, pw, 32); g.strokeStyle = UI.red; g.strokeRect(pxx + .5, 9.5, pw - 1, 31);
+      g.fillStyle = UI.red; g.font = '700 20px ' + SANS; g.textAlign = 'center';
+      g.fillText((G.now - c.seen > .5 ? '◌ PURSUIT · P' + c.p.id + ' LOST SIGHT' : '● PURSUIT · P' + c.p.id + ' · ' + Math.round(d) + 'm'), SW / 2, 32);
+    } else {
     const pw = 300, pxx = SW / 2 - pw / 2; g.fillStyle = fix ? 'rgba(207,111,111,.16)' : 'rgba(210,169,106,.1)'; g.fillRect(pxx, 9, pw, 32); g.strokeStyle = fix ? UI.red : UI.amber; g.strokeRect(pxx + .5, 9.5, pw - 1, 31);
     g.fillStyle = fix ? UI.red : UI.amber; g.font = '700 20px ' + SANS; g.textAlign = 'center'; g.fillText(fix ? '● FIX ACQUIRED' : 'NO FIX  ·  ' + (lk ? Math.floor(cold) + 's COLD' : 'NO DATA'), SW / 2, 32);
+    }
     // network trace: rises with every hack, cools down when you stop
     const tx = 962, locked = G.traceLock > G.now, tc = locked || G.trace >= 75 ? UI.red : G.trace >= 50 ? UI.amber : UI.cyan;
     g.fillStyle = UI.dim; g.font = '12px ' + MONO; g.textAlign = 'left'; g.fillText('TRACE', tx, 20);
@@ -234,7 +242,7 @@ export function createLaptop(onAction) {
     G.police.forEach((p, i) => {
       const yy = cy + 52 + i * 44; g.fillStyle = UI.blue; g.font = '700 22px ' + SANS; g.fillText('P' + p.id, cx + 14, yy);
       g.fillStyle = '#b3bcc4'; g.font = '14px ' + MONO;
-      const where = district(p.mv.x, p.mv.y), task = p.order != null ? 'EN ROUTE ' + place(nodes[p.order]).toUpperCase() : G.lastKnown ? 'CHASING LAST FIX' : 'HOLDING';
+      const where = district(p.mv.x, p.mv.y), task = G.chase && G.chase.p === p ? (G.now < p.stun ? 'SHAKEN OFF · RECOVERING' : 'IN PURSUIT') : p.order != null ? 'EN ROUTE ' + place(nodes[p.order]).toUpperCase() : G.lastKnown ? 'CHASING LAST FIX' : 'HOLDING';
       g.fillText(where, cx + 60, yy - 6); g.fillStyle = p.order != null ? UI.blue : UI.dim; g.fillText(task.slice(0, 28), cx + 60, yy + 12);
     });
     if (G.radioArmed) { g.fillStyle = 'rgba(127,159,200,.92)'; g.fillRect(x + mw / 2 - 300, y + 14, 600, 40); g.fillStyle = '#0c0e11'; g.font = '700 22px ' + SANS; g.textAlign = 'center'; g.fillText('RADIO KEYED  ·  CLICK A NODE TO SEND THE NEAREST PATROL', x + mw / 2, y + 41) }
@@ -402,11 +410,11 @@ export function createLaptop(onAction) {
     const rx = AX + lw + 14, rw = AW - lw - 14; panel(rx, AY, rw, 210, 'LAST FIX');
     const lk = G.lastKnown;
     g.fillStyle = lk ? UI.red : UI.dim; g.font = '700 30px ' + SANS; g.fillText(lk ? place(nodes[lk.node]).toUpperCase() : 'NONE', rx + 16, AY + 70);
-    g.fillStyle = '#b3bcc4'; g.font = '15px ' + MONO; if (lk) { g.fillText('source: ' + ({ tag: 'your CCTV tag', police: 'patrol eyes', scan: 'scanner', spike: 'spike strip', traffic: 'traffic sensor', metro: 'metro sensor' }[lk.src] || 'HQ'), rx + 16, AY + 102); g.fillText(Math.floor(G.now - lk.t) + 's ago', rx + 16, AY + 126) }
+    g.fillStyle = '#b3bcc4'; g.font = '15px ' + MONO; if (lk) { g.fillText('source: ' + ({ tag: 'your CCTV tag', police: G.chase ? 'patrol in pursuit' : 'patrol eyes', scan: 'scanner', spike: 'spike strip', traffic: 'traffic sensor', metro: 'metro sensor' }[lk.src] || 'HQ'), rx + 16, AY + 102); g.fillText(Math.floor(G.now - lk.t) + 's ago', rx + 16, AY + 126) }
     g.fillText('Patrols drive to the last fix', rx + 16, AY + 170); g.fillText('unless you radio new orders.', rx + 16, AY + 192);
-    panel(rx, AY + 224, rw, AH - 224, 'CITIZEN TIPS');
+    panel(rx, AY + 224, rw, AH - 224, 'TIPS & PHONE TAPS');
     y = AY + 270; if (!G.tips.length) { g.fillStyle = '#4a5a66'; g.fillText('No fresh tips.', rx + 16, y) }
-    for (const t of G.tips) { g.fillStyle = UI.amber; g.font = '700 20px ' + SANS; g.fillText(district(t.x, t.y), rx + 16, y); g.fillStyle = UI.dim; g.font = '14px ' + MONO; g.fillText(Math.floor(G.now - t.t) + 's ago · ±110m', rx + 16, y + 20); y += 52 }
+    for (const t of G.tips) { g.fillStyle = UI.amber; g.font = '700 20px ' + SANS; g.fillText(district(t.x, t.y), rx + 16, y); g.fillStyle = UI.dim; g.font = '14px ' + MONO; g.fillText(Math.floor(G.now - t.t) + 's ago · ' + (t.kind === 'tap' ? 'phone tap: where he is heading' : '±110m'), rx + 16, y + 20); y += 52 }
   }
 
   /* --- frame --- */
