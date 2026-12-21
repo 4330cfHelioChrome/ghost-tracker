@@ -61,6 +61,12 @@ html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'Rajdhan
 .keys b{color:var(--cyan);font-weight:400}
 #end h1.win{color:var(--green);}
 #end h1.lose{color:var(--red);}
+#grade{display:flex;align-items:center;gap:18px}
+#grade .g{font-size:84px;font-weight:700;line-height:1;width:96px;text-align:center;border:2px solid currentColor;padding:4px 0}
+#grade .g.S{color:#e6c46a}#grade .g.A{color:var(--green)}#grade .g.B{color:var(--cyan)}#grade .g.C{color:var(--amber)}#grade .g.D{color:var(--red)}
+#grade .md{display:flex;flex-direction:column;gap:5px;font-family:'Share Tech Mono',monospace;font-size:13px;letter-spacing:.1em}
+#grade .md span{border:1px solid var(--line);padding:2px 8px;color:var(--txt)}
+#grade .md span.off{color:#4a5560;border-style:dashed}
 #loading{position:absolute;inset:0;z-index:20;background:var(--bg);display:flex;align-items:center;justify-content:center;font-family:'Share Tech Mono',monospace;color:var(--cyan);letter-spacing:.2em}
 @media(max-width:760px){.ov h1{font-size:28px}#cards{grid-template-columns:repeat(2,minmax(140px,1fr))}#hint{font-size:12px;white-space:normal;text-align:center}}
 </style>
@@ -84,6 +90,7 @@ html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'Rajdhan
   </div>
   <div class="ov hide" id="end">
     <h1 id="endTitle"></h1>
+    <div id="grade"></div>
     <div class="sub mono" id="endSub"></div>
     <div class="btnrow"><button class="btn" id="retryBtn">RETRY</button><button class="btn" id="menuBtn">CHOOSE SUSPECT</button></div>
   </div>
