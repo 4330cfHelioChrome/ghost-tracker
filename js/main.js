@@ -5,7 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { VILLAINS, DIFFS, createGame, nodes } from './sim.js';
+import { VILLAINS, DIFFS, GRADES, createGame, nodes } from './sim.js';
 import { createCity } from './city3d.js';
 import { createLaptop, resetStatic, SW, SH, APPS } from './laptop.js';
 import { createCaseFile, createRadioLCD } from './props.js';
@@ -196,6 +196,8 @@ function setRadio(on) {
 /* ---------- audio (radio squelch) ---------- */
 let actx = null;
 function beep(f, d) { try { actx = actx || new AudioContext(); const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = f; o.type = 'square'; g.gain.value = .03; o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + d) } catch (e) {} }
+function chord(fs, step, d) { fs.forEach((f, i) => f && setTimeout(() => beep(f, d), i * step * 1000)) }
+function siren() { try { actx = actx || new AudioContext(); const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime; o.type = 'triangle'; g.gain.value = .035; for (let i = 0; i < 4; i++) { o.frequency.setValueAtTime(720, t + i * .3); o.frequency.linearRampToValueAtTime(980, t + i * .3 + .15) } o.connect(g).connect(actx.destination); o.start(); o.stop(t + 1.2) } catch (e) {} }
 function squelch() { try { actx = actx || new AudioContext(); const len = actx.sampleRate * .12, b = actx.createBuffer(1, len, actx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len); const s = actx.createBufferSource(), g = actx.createGain(); g.gain.value = .05; s.buffer = b; s.connect(g).connect(actx.destination); s.start() } catch (e) {} }
 
 /* ---------- HUD helpers ---------- */
@@ -210,15 +212,21 @@ const fmtTime = (t, tenths) => String(Math.floor(t / 60)).padStart(2, '0') + ':'
 const hooks = {
   toast,
   onRadio(who, msg, cls) { radioMsg = { who, msg }; ledT = performance.now() + 900; if (who !== 'YOU') squelch(); say(who, msg, cls) },
-  onTag(ok) { beep(ok ? 1200 : 200, ok ? .12 : .25) },
+  onTag(ok) { if (ok) chord([1200, 1600], .07, .09); else beep(200, .25) },
+  onChase(on) { if (on) { siren(); toast('PURSUIT · PATROL ON HIM') } else { beep(330, .18); toast('PATROL LOST SIGHT') } },
+  onTap() { chord([1800, 2400, 1800, 2400], .05, .06) },
+  onWarn() { chord([440, 0, 440], .1, .12) },
   onEnd(r) {
     G.radioArmed = false;
     // no time limit: the score is how fast you made the arrest. Best = fastest catch per suspect and difficulty.
     let best = 0, isBest = false; try { const k = 'gt3d-besttime-' + G.P.id + '-' + selD; best = +localStorage.getItem(k) || 0; if (r.win && (!best || r.time < best)) { best = r.time; isBest = true; localStorage.setItem(k, best) } } catch (e) {}
+    if (r.win) { try { const k = 'gt3d-bestgrade-' + G.P.id + '-' + selD, o = localStorage.getItem(k); if (!o || GRADES.indexOf(r.grade) < GRADES.indexOf(o)) localStorage.setItem(k, r.grade) } catch (e) {} }
     setTimeout(() => {
-      setView('room');
+      setView('room'); r.win ? chord([523, 659, 784, 1047], .16, .14) : chord([392, 311, 233], .25, .22);
       const h = $('endTitle'); h.textContent = r.win ? 'SUSPECT APPREHENDED' : 'SUSPECT ESCAPED'; h.className = r.win ? 'win' : 'lose';
-      const S = G.stats; $('endSub').innerHTML = r.why + '<br><br>' + (r.win ? 'CATCH TIME ' + fmtTime(r.time, true) + (isBest ? ' &nbsp; NEW RECORD' : best ? ' &nbsp; BEST ' + fmtTime(best, true) : '') : 'CHASE TIME ' + fmtTime(r.time, true) + (best ? ' &nbsp; BEST CATCH ' + fmtTime(best, true) : '')) + '<br><span style="color:var(--dim)">' + S.hacks + ' HACKS · ' + S.tags + ' TAGS · ' + S.miss + ' WRONG · ' + S.traces + ' TRACED · ' + S.dispatch + ' ORDERS</span>';
+      const S = G.stats; $('endSub').innerHTML = r.why + '<br><br>' + (r.win ? 'CATCH TIME ' + fmtTime(r.time, true) + (isBest ? ' &nbsp; NEW RECORD' : best ? ' &nbsp; BEST ' + fmtTime(best, true) : '') : 'CHASE TIME ' + fmtTime(r.time, true) + (best ? ' &nbsp; BEST CATCH ' + fmtTime(best, true) : '')) + '<br><span style="color:var(--dim)">' + S.hacks + ' HACKS · ' + S.tags + ' TAGS · ' + S.miss + ' WRONG · ' + S.traces + ' TRACED · ' + S.dispatch + ' ORDERS · ' + S.chases + ' CHASES</span>';
+      const all = ['GHOST SIGNAL', 'SHARP EYE', 'AMBUSH', 'HOT PURSUIT'], why = { 'GHOST SIGNAL': 'never traced', 'SHARP EYE': 'no wrong tags', AMBUSH: 'he ran into a waiting patrol', 'HOT PURSUIT': 'he broke away and you still got him' };
+      $('grade').innerHTML = r.win ? '<div class="g ' + r.grade + '">' + r.grade + '</div><div class="md"><span style="border:0;color:var(--dim)">PAR ' + fmtTime(r.par) + '</span>' + all.map(m => '<span class="' + (r.medals.includes(m) ? '' : 'off') + '" title="' + why[m] + '">' + (r.medals.includes(m) ? '✓ ' : '· ') + m + '</span>').join('') + '</div>' : '';
       $('end').classList.remove('hide'); $('tip').style.display = 'none';
     }, 1200);
   }
@@ -290,9 +298,9 @@ $('back').onclick = () => setView('room');
 function buildCards() {
   const box = $('cards'); box.innerHTML = '';
   VILLAINS.forEach((P, i) => {
-    let best = 0; try { best = +localStorage.getItem('gt3d-besttime-' + P.id + '-' + selD) || 0 } catch (e) {}
+    let best = 0, bg = ''; try { best = +localStorage.getItem('gt3d-besttime-' + P.id + '-' + selD) || 0; bg = localStorage.getItem('gt3d-bestgrade-' + P.id + '-' + selD) || '' } catch (e) {}
     const b = document.createElement('button'); b.className = 'card' + (i === selV ? ' sel' : '');
-    b.innerHTML = '<div class="t"><span>' + P.tag + '</span><span>' + '★'.repeat(P.stars) + '</span></div><div class="nm" style="color:' + P.color + '">' + P.name + '</div><div class="m">AGE ' + P.age + ' · ' + P.look + '</div><div class="d">' + P.trait + '</div>' + (best ? '<div class="best">BEST CATCH ' + fmtTime(best, true) + '</div>' : '');
+    b.innerHTML = '<div class="t"><span>' + P.tag + '</span><span>' + '★'.repeat(P.stars) + '</span></div><div class="nm" style="color:' + P.color + '">' + P.name + '</div><div class="m">AGE ' + P.age + ' · ' + P.look + '</div><div class="d">' + P.trait + '</div>' + (best ? '<div class="best">BEST CATCH ' + fmtTime(best, true) + (bg ? ' · GRADE ' + bg : '') + '</div>' : '<div class="best" style="color:var(--dim)">PAR ' + fmtTime(P.par * [1, 1.15, 1.3][selD]) + '</div>');
     b.onclick = () => { selV = i; buildCards() }; box.appendChild(b);
   });
 }
