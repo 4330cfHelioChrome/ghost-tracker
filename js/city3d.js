@@ -236,16 +236,46 @@ function fixMat(src) {
   if (/Glass/.test(src.name)) { m.envMapIntensity = 1.6 }
   return m;
 }
+// Instanced props. Dynamic ones (cars, people, signals) are one InstancedMesh per material, refilled every frame.
+// Static ones are split into map cells, so a CCTV camera only draws the cells in its view; `small` props
+// (bollards, AC units, rails...) are also dropped beyond SMALL_DIST, where they would be a pixel or less.
+const CELL = 330, SMALL_DIST = 240;
 class Inst {
-  constructor(scene, parts, max, dynamic) {
-    this.max = max; this.n = 0; this.dynamic = dynamic;
-    this.meshes = parts.map(p => { const m = new THREE.InstancedMesh(p.geo, p.mat, max); m.name = p.name; m.count = 0; if (dynamic) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false } scene.add(m); return m });
-    this.by = Object.fromEntries(this.meshes.map(m => [m.name, m]));
+  constructor(scene, parts, max, dynamic, small) {
+    this.scene = scene; this.parts = parts; this.max = max; this.n = 0; this.dynamic = dynamic; this.small = small;
+    if (dynamic) {
+      this.meshes = parts.map(p => { const m = new THREE.InstancedMesh(p.geo, p.mat, max); m.name = p.name; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; scene.add(m); return m });
+      this.by = Object.fromEntries(this.meshes.map(m => [m.name, m]));
+    } else this.entries = [];
   }
-  add(m4) { if (this.n >= this.max) return -1; for (const m of this.meshes) m.setMatrixAt(this.n, m4); return this.n++ }
-  tint(i, name, c) { const m = this.by[name]; if (m && i >= 0) m.setColorAt(i, c) }
-  done() { for (const m of this.meshes) { m.count = this.n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; if (!this.dynamic) { m.boundingSphere = null; m.computeBoundingSphere() } } }
+  add(m4) {
+    if (this.n >= this.max) return -1;
+    if (this.dynamic) { for (const m of this.meshes) m.setMatrixAt(this.n, m4) } else this.entries.push({ m: m4.clone(), c: null });
+    return this.n++;
+  }
+  tint(i, name, c) {
+    if (i < 0) return;
+    if (this.dynamic) { const m = this.by[name]; if (m) m.setColorAt(i, c) } else { const e = this.entries[i]; (e.c || (e.c = {}))[name] = c.clone() }
+  }
+  done() {
+    if (this.dynamic) { for (const m of this.meshes) { m.count = this.n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true } return }
+    const cells = new Map();
+    const cellOf = this.max >= 150 ? (v => Math.floor(v / CELL)) : (() => 0);   // rare props stay one draw call
+    for (const e of this.entries) { const k = cellOf(e.m.elements[12]) + ',' + cellOf(e.m.elements[14]); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(e) }
+    const white = new THREE.Color(1, 1, 1);
+    for (const [k, list] of cells) {
+      const [cx, cz] = this.max >= 150 ? k.split(',').map(v => (+v + .5) * CELL) : [500, 300];
+      for (const p of this.parts) {
+        const m = new THREE.InstancedMesh(p.geo, p.mat, list.length); m.name = p.name;
+        const tinted = list.some(e => e.c && e.c[p.name]);
+        list.forEach((e, i) => { m.setMatrixAt(i, e.m); if (tinted) m.setColorAt(i, (e.c && e.c[p.name]) || white) });
+        m.computeBoundingSphere(); this.scene.add(m); Inst.chunks.push({ mesh: m, x: cx, z: cz, small: this.small && this.max >= 150 });
+      }
+    }
+    this.entries = null;
+  }
 }
+Inst.chunks = [];
 const O3 = new THREE.Object3D();
 const place = (x, y, z, yaw = 0, s = 1) => { O3.position.set(x, y, z); O3.rotation.set(0, yaw, 0); O3.scale.setScalar(s); O3.updateMatrix(); return O3.matrix };
 // plain (non-instanced) copy of a kit prop, with its own materials so it can be recoloured/animated
@@ -253,7 +283,7 @@ function clone(parts, tint) { const g = new THREE.Group(); for (const p of parts
 
 /* ================================================================ */
 export function createCity(kitRoot) {
-  const kit = makeKit(kitRoot);
+  const kit = makeKit(kitRoot); Inst.chunks = [];
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#0b1018'); scene.fog = new THREE.FogExp2('#141a22', .0058);
   scene.add(new THREE.HemisphereLight(0x8a9ac0, 0x2a2018, 1.15));
@@ -436,7 +466,7 @@ export function createCity(kitRoot) {
     B.quad([C0[0], y0, C0[1]], [C1[0], y0, C1[1]], [C1[0], y1, C1[1]], [C0[0], y1, C0[1]]);
   };
   const upper = styles.map(() => new Builder()), awn = new Builder(), shopB = new Builder(), roofs = new Builder(), cornice = new Builder(), bladeB = new Builder(), boardB = new Builder();
-  const wallAC = new Inst(scene, kit('WallAC'), 1600), roofAC = new Inst(scene, kit('RoofAC'), 400), tank = new Inst(scene, kit('WaterTank'), 160), mast = new Inst(scene, kit('Antenna'), 120);
+  const wallAC = new Inst(scene, kit('WallAC'), 1600, false, true), roofAC = new Inst(scene, kit('RoofAC'), 400, false, true), tank = new Inst(scene, kit('WaterTank'), 160), mast = new Inst(scene, kit('Antenna'), 120);
   const spill = [];   // shop light on the pavement
   const tallest = [];
   blocks.forEach((b, i) => {
@@ -564,12 +594,12 @@ export function createCity(kitRoot) {
 
   /* ---- street furniture ---- */
   const lampI = new Inst(scene, kit('StreetLamp'), 400), poleI = new Inst(scene, kit('UtilityPole'), 400), treeI = new Inst(scene, kit('Tree'), 600);
-  const sigI = new Inst(scene, kit('TrafficLight'), 200), stopI = new Inst(scene, kit('BusStop'), 40), vendI = new Inst(scene, kit('VendingMachine'), 120);
-  const trashI = new Inst(scene, kit('TrashBags'), 300), bollI = new Inst(scene, kit('Bollard'), 600), coneI = new Inst(scene, kit('TrafficCone'), 120), barI = new Inst(scene, kit('Barricade'), 60), holeI = new Inst(scene, kit('Manhole'), 300);
-  const parked = { sedan: new Inst(scene, kit('Car_Sedan'), 160), suv: new Inst(scene, kit('Car_SUV'), 80), scoot: new Inst(scene, kit('Scooter'), 60) };
+  const sigI = new Inst(scene, kit('TrafficLight'), 200, true), stopI = new Inst(scene, kit('BusStop'), 40), vendI = new Inst(scene, kit('VendingMachine'), 120, false, true);   // signals change colour every frame
+  const trashI = new Inst(scene, kit('TrashBags'), 300, false, true), bollI = new Inst(scene, kit('Bollard'), 600, false, true), coneI = new Inst(scene, kit('TrafficCone'), 120, false, true), barI = new Inst(scene, kit('Barricade'), 60, false, true), holeI = new Inst(scene, kit('Manhole'), 300, false, true);
+  const parked = { sedan: new Inst(scene, kit('Car_Sedan'), 160), suv: new Inst(scene, kit('Car_SUV'), 80), scoot: new Inst(scene, kit('Scooter'), 60, false, true) };
   const pools = [], signals = [], wires = [];
-  const railI = new Inst(scene, kit('GuardRail'), 1400), tentI = new Inst(scene, kit('Pojangmacha'), 40), tableI = new Inst(scene, kit('TableSet'), 160), plantI = new Inst(scene, kit('Planter'), 300);
-  const aframeI = new Inst(scene, kit('AFrameSign'), 200), bikeI = new Inst(scene, kit('DeliveryBike'), 120), cctvI = new Inst(scene, kit('CCTVPole'), 60), metroI = new Inst(scene, kit('MetroEntrance'), 12);
+  const railI = new Inst(scene, kit('GuardRail'), 1400, false, true), tentI = new Inst(scene, kit('Pojangmacha'), 40), tableI = new Inst(scene, kit('TableSet'), 160, false, true), plantI = new Inst(scene, kit('Planter'), 300, false, true);
+  const aframeI = new Inst(scene, kit('AFrameSign'), 200, false, true), bikeI = new Inst(scene, kit('DeliveryBike'), 120, false, true), cctvI = new Inst(scene, kit('CCTVPole'), 60), metroI = new Inst(scene, kit('MetroEntrance'), 12);
   const tentGlow = [];
   const at = (s, side, off, along) => { const p = s.P(along, side * off); return { x: p[0], z: p[1], yaw: Math.atan2(s.dx, s.dz) + (side > 0 ? 0 : Math.PI) } };   // side +1 = right of A->B, prop +X faces the road
   for (const s of segs) {
@@ -642,7 +672,7 @@ export function createCity(kitRoot) {
     pools.push([t.x, t.z, .7]);
   }
   // Han River park: lamps and benches along the walking path, trees on the land side
-  const benchI = new Inst(scene, kit('Bench'), 200);
+  const benchI = new Inst(scene, kit('Bench'), 200, false, true);
   for (let x = -40; x < 1040; x += 6) for (const [f, sg, wd] of [[top, -1, 16], [bot, 1, 14]]) {
     const k = Math.round(x / 6), z = f(x), dz = (f(x + 1) - f(x - 1)) / 2, yawAlong = Math.atan2(1, dz);   // +Z of the prop along the bank
     const near = (o) => [x, z + sg * o], onRoad = segs.some(q => q.e.type !== 'alley' && Math.abs((x - q.A.x) * q.rx + (z - q.A.y) * q.rz) < q.w / 2 + 3 && ((x - q.A.x) * q.dx + (z - q.A.y) * q.dz) > -2 && ((x - q.A.x) * q.dx + (z - q.A.y) * q.dz) < q.L + 2);
@@ -752,8 +782,10 @@ export function createCity(kitRoot) {
   const glowAt = (M, k, x, z, yaw, sx, sz, fwd) => { O3.position.set(x + Math.sin(yaw) * fwd, .07, z + Math.cos(yaw) * fwd); O3.rotation.set(0, yaw, 0); O3.scale.set(sx, 1, sz); O3.updateMatrix(); M.setMatrixAt(k, O3.matrix) };
   // which way do the lights show: green for one axis, red for the other, all red inside a TRAFFIC CTRL zone
   const sigCols = { r: [new THREE.Color(1.6, .12, .1), new THREE.Color(.09, .02, .02)], a: [new THREE.Color(1.6, .9, .1), new THREE.Color(.08, .05, .01)], g: [new THREE.Color(.15, 1.6, .9), new THREE.Color(.02, .07, .05)] };
-  function update(G, time) {
+  // active = nodes whose feeds are open: NPCs far from all of them are still simulated but not drawn
+  function update(G, time, active) {
     pedPos.length = 0; carPos.length = 0;
+    const eyes = (active || []).map(n => n.camPos || [n.x, n.y]), seen = (x, z, r) => !eyes.length || eyes.some(e => (e[0] - x) * (e[0] - x) + (e[1] - z) * (e[1] - z) < r * r);
     for (const I of [...Object.values(cars), ...Object.values(ppl)]) I.n = 0;
     const dt = lastT == null ? 0 : Math.min(.25, Math.max(0, time - lastT)); lastT = time;
     let bn = 0;
@@ -761,6 +793,7 @@ export function createCity(kitRoot) {
       const n = G.npcs[i], f = edgeFrame(n.e, n.from, n.to, Math.min(1, n.t)), L = looks[i % looks.length];
       if (n.car) {
         const lane = n.e.type === 'hwy' ? (n.side > 0 ? 5.2 : 1.9) : 2.5, S = glide(i, f.x + f.rx * lane, f.z + f.rz * lane, f.yaw, n.spd * 1.4 + 6, dt), x = S.x, z = S.z, yaw = S.yaw;
+        if (!seen(x, z, 420)) continue;
         const kind = L.car < .07 ? 'bus' : L.car < .2 ? 'taxi' : L.car < .45 ? 'suv' : 'sedan', I = cars[kind];
         q.setFromAxisAngle(Y, yaw); base.compose(v3.set(x, .03, z), q, sv.set(1, 1, 1));
         const id = I.add(base); if (id < 0) continue;
@@ -772,6 +805,7 @@ export function createCity(kitRoot) {
         const ped = ppl.torso.n; if (ped >= MAXP) continue;
         const off = n.e.type === 'alley' ? n.side * .3 : (n.side > 0 ? 1 : -1) * (ROAD_W[n.e.type] / 2 + 2.6 + Math.abs(n.side) / 4.5 * 2.6);
         const S = glide(i, f.x + f.rx * off, f.z + f.rz * off, f.yaw, n.spd * 1.8 + 2, dt), x = S.x, z = S.z;
+        if (!seen(x, z, 260)) continue;
         const walking = G.now >= n.wait, sw = walking ? Math.sin(time * 5.2 * (n.spd / 4) + L.phase) * .5 : 0, s = L.scale;
         q.setFromAxisAngle(Y, S.yaw); base.compose(v3.set(x, n.e.type === 'alley' ? .03 : .16, z), q, sv.setScalar(s));
         tmp.makeTranslation(0, .92 + Math.abs(sw) * .03, 0); m4.copy(base).multiply(tmp); const ti = ppl.torso.add(m4);
@@ -844,7 +878,8 @@ export function createCity(kitRoot) {
   }
   function render(renderer, node, rt) {
     if (!envReady) buildEnv(renderer);
-    poseCam(node); sky.position.copy(cam.position); rain.position.set(cam.position.x + (cam.getWorldDirection(v3).x * 30), 0, cam.position.z + v3.z * 30);
+    poseCam(node); sky.position.copy(cam.position);
+    for (const c of Inst.chunks) if (c.small) c.mesh.visible = Math.hypot(c.x - cam.position.x, c.z - cam.position.z) < SMALL_DIST + CELL * .71; rain.position.set(cam.position.x + (cam.getWorldDirection(v3).x * 30), 0, cam.position.z + v3.z * 30);
     renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(null);
   }
   // pick the person/car under a feed click (fx, fy in 0..1). Generous radius: feeds are small on a laptop.
