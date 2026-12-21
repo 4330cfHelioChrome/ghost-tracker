@@ -32,6 +32,16 @@ So narrow the area first with the tools that make no trace:
 - **Metro (4)**: a closed station's staff report him if he comes near or turns back on the platform.
 - **Walkie-talkie**: patrols spot him within 40 m (ROOKIE), 34 m (OPERATOR) or 28 m (GHOST); send them where you expect him.
 - **Citizen tips** arrive when the trail is cold.
+- **Phone taps** arrive about once a minute when the trail is cold. HQ overhears the district he is heading for (green ring on the map, 40 s). He may change plans, so it is a lead, not a fix: send a patrol ahead to wait there.
+- **Clean tags pay back**: a correct new tag refunds 6 bandwidth and lowers TRACE by 8.
+
+### Pursuit
+
+When a patrol spots him, a **PURSUIT** starts (red bar on top, pulsing ring on the map). He sprints (x1.3) and the patrol drives straight at him. Once per pursuit, as the patrol closes in, he may break away (35/50/65% by difficulty): the patrol is shaken off for 4.5 s and he ducks out of sight for 4 s. Unseen for 3 s, the pursuit is lost and you have to find him again on the cameras. Traffic zones, spike strips and nets slow him down during a chase.
+
+### Grades
+
+A catch is graded **S/A/B/C/D** against the suspect's par time (x1.15 on OPERATOR, x1.3 on GHOST). Each trace adds 25 s and each wrong tag 6 s to the graded time, and each medal takes 5% off. Medals: **GHOST SIGNAL** (never traced), **SHARP EYE** (no wrong tags), **AMBUSH** (he ran into a patrol that was already waiting), **HOT PURSUIT** (he broke away and you still caught him). The best grade per suspect and difficulty is shown on the suspect cards.
 
 ### Tools
 
@@ -134,6 +144,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **Fun pass.** Pursuits with sprinting, breakaways and lost contact; phone taps that hint where he is heading; clean tags refund bandwidth and TRACE; S-D grades with par times and four medals; best grade on the cards; sounds for tags, pursuits, phone taps, trace warnings and the result.
 - **Performance.** Cell-based culling for static props, distance culling for small props and far NPCs, lighter guard rail and wall AC models, pixel ratio capped at 1.5, automatic HIGH/MED/LOW quality, and a `?perf` meter.
 - **v9: Han River.** The river is now an animated water shader with swell, rain rings and a sky sheen, plus long wobbling reflections of the bank and bridge lights that always run toward the camera watching them. Stepped concrete revetments, a riverside park with a red bike path and a walking path, park lamps, benches and trees. Bridges got girders, piers in the water and rows of rail lights. Two lit tour boats (new `CruiseBoat` prop, plus `Bench`) cruise up and down the river. Bus windows are dimmer. Cameras with no street behind them now hang at the corner instead of inside a block.
 - **v8: building facades.** Sharper facade textures (1024 px) with window reveals, blinds, curtains, pot plants, glass glints, spandrel bands, brick courses, ceramic tiles and panel joints. Real geometry on the walls: floor ledges, balconies with see-through railings on villas and apartments, lit 2nd and 3rd floor signboards (academies, clinics, PC rooms), drain pipes, and set-back penthouses on taller roofs. Wall normals are checked against the block centre, so signs, rooftop billboards and blade signs never read mirrored.
