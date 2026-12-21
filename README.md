@@ -55,6 +55,14 @@ So narrow the area first with the tools that make no trace:
 
 Other controls: **1-6** open a laptop app, **Esc** / right-click to lean back or cancel, **P** to pause.
 
+## Performance
+
+Add `?perf` to the URL to show a meter (FPS, frame time, quality, draw calls and triangles), for example `https://4330cfheliochrome.github.io/ghost-tracker/?perf`.
+
+The game picks its quality by itself: if the frame rate stays under about 42 FPS for 4 seconds while the laptop is open, it steps down from HIGH to MED to LOW (lower pixel ratio, smaller main CCTV render, less MSAA, laptop screen and main feed redrawn every 2nd or 3rd frame). Force a level with `?q=high`, `?q=med` or `?q=low` (they combine: `?perf&q=med`).
+
+Static street props are grouped into 330 m map cells, so a CCTV camera only draws the cells in its view, and small props (bollards, AC units, rails, tables...) are skipped beyond 240 m. Cars and people far from every open feed are simulated but not drawn. One CCTV view went from about 1,040k to 690k triangles.
+
 ## Project structure
 
 ```
@@ -126,6 +134,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **Performance.** Cell-based culling for static props, distance culling for small props and far NPCs, lighter guard rail and wall AC models, pixel ratio capped at 1.5, automatic HIGH/MED/LOW quality, and a `?perf` meter.
 - **v9: Han River.** The river is now an animated water shader with swell, rain rings and a sky sheen, plus long wobbling reflections of the bank and bridge lights that always run toward the camera watching them. Stepped concrete revetments, a riverside park with a red bike path and a walking path, park lamps, benches and trees. Bridges got girders, piers in the water and rows of rail lights. Two lit tour boats (new `CruiseBoat` prop, plus `Bench`) cruise up and down the river. Bus windows are dimmer. Cameras with no street behind them now hang at the corner instead of inside a block.
 - **v8: building facades.** Sharper facade textures (1024 px) with window reveals, blinds, curtains, pot plants, glass glints, spandrel bands, brick courses, ceramic tiles and panel joints. Real geometry on the walls: floor ledges, balconies with see-through railings on villas and apartments, lit 2nd and 3rd floor signboards (academies, clinics, PC rooms), drain pipes, and set-back penthouses on taller roofs. Wall normals are checked against the block centre, so signs, rooftop billboards and blade signs never read mirrored.
 - **v7: CCTV detail.** New street-kit props: Seoul metro entrances (granite walls, stairs, glass canopy, lit sign), orange pojangmacha street-food tents with warm light, convenience-store plastic tables, planters, sandwich boards, parked delivery bikes, pedestrian guard rails along the kerb, and the city's own CCTV masts (each camera can be seen from the others). Buses got window pillars, doors, a lit rear window, route number, ad panel, roof unit and mirrors; all cars got number plates. Shop fronts got striped canvas awnings. Each camera now hangs on a mast at the kerb, and lamps, trees, poles and traffic-light arms no longer stand right in front of a lens.
