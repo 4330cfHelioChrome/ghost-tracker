@@ -105,22 +105,22 @@ export function camSees(n, x, y) {
 
 /* ---------------- suspects ---------------- */
 export const VILLAINS = [
-  { id: 'woojin', name: 'Kim Woojin', age: 32, tag: 'ALLEY RUNNER', color: '#ff3355', start: [3, 4], look: 'Red sports windbreaker',
+  { id: 'woojin', par: 150, name: 'Kim Woojin', age: 32, tag: 'ALLEY RUNNER', color: '#ff3355', start: [3, 4], look: 'Red sports windbreaker',
     trait: 'Slips through villa alleys. x1.5 speed in alleys.', alley: 1.5, mode: 'foot', stars: 2,
     counter: { key: 'net', name: 'DRONE NET', cost: 35, desc: 'Slow alleys in an area 12s', node: true } },
-  { id: 'minjun', name: 'Lee Minjun', age: 26, tag: 'SHARED MOBILITY', color: '#ff8a3d', start: [3, 1], look: 'Orange rider jacket',
+  { id: 'minjun', par: 120, name: 'Lee Minjun', age: 26, tag: 'SHARED MOBILITY', color: '#ff8a3d', start: [3, 1], look: 'Orange rider jacket',
     trait: 'Hijacks shared scooters (green S). x3 speed while riding.', mode: 'foot', mount: true, stars: 3,
     counter: { key: 'lock', name: 'SCOOTER LOCK', cost: 35, desc: 'Lock all scooters 25s', node: false } },
-  { id: 'jian', name: 'Jung Jian', age: 34, tag: 'CROWD HIDER', color: '#ff2bd6', start: [4, 3], look: 'Magenta designer coat',
+  { id: 'jian', par: 120, name: 'Jung Jian', age: 34, tag: 'CROWD HIDER', color: '#ff2bd6', start: [4, 3], look: 'Magenta designer coat',
     trait: 'Changes look inside malls: blends into crowds for 12s.', mode: 'foot', disguise: true, stars: 3,
     counter: { key: 'scan', name: 'FACE-ID SCAN', cost: 35, desc: 'Mark her on all feeds 10s', node: false } },
-  { id: 'choi', name: 'Choi Sungsu', age: 45, tag: 'TRANSIT HOPPER', color: '#ffd23d', start: [2, 3], look: 'Yellow hiking jacket, old bag',
+  { id: 'choi', par: 180, name: 'Choi Sungsu', age: 45, tag: 'TRANSIT HOPPER', color: '#ffd23d', start: [2, 3], look: 'Yellow hiking jacket, old bag',
     trait: 'Rides subway lines between stations, off every camera.', mode: 'foot', sub: true, stars: 2,
     counter: { key: 'scan', name: 'METRO SCAN', cost: 35, desc: 'Locate him underground 10s', node: false } },
-  { id: 'taesik', name: 'Oh Taesik', age: 52, tag: 'ROAD RACER', color: '#4dd2ff', start: [5, 2], look: 'Blue unregistered sedan',
+  { id: 'taesik', par: 150, name: 'Oh Taesik', age: 52, tag: 'ROAD RACER', color: '#4dd2ff', start: [5, 2], look: 'Blue unregistered sedan',
     trait: 'Drives an untraceable car. 100km/h on highways.', mode: 'car', stars: 3,
     counter: { key: 'spike', name: 'SPIKE STRIP', cost: 35, desc: 'Road node: stops car 4s', node: true } },
-  { id: 'changsu', name: 'Park Changsu', age: 61, tag: 'UNDERGROUND', color: '#b6ff4d', start: [1, 3], look: 'Lime work overalls',
+  { id: 'changsu', par: 200, name: 'Park Changsu', age: 61, tag: 'UNDERGROUND', color: '#b6ff4d', start: [1, 3], look: 'Lime work overalls',
     trait: 'Moves through sewers and construction tunnels.', mode: 'foot', tun: true, stars: 2,
     counter: { key: 'scan', name: 'THERMAL SAT', cost: 35, desc: 'Locate him underground 10s', node: false } }
 ];
@@ -133,14 +133,20 @@ export const TOOLS = [
 ];
 const NPC_COLS = ['#7b8794', '#5d6b78', '#8a7f72', '#6e6259', '#4f5a66', '#9aa3ab', '#5e5048', '#3f4a55', '#857a8c', '#6a7a6a'];
 
+// grading: catch time against par for the suspect and difficulty; traces and wrong tags add time
+export const GRADES = ['S', 'A', 'B', 'C', 'D'];
+const TAPS = ['...just get me to #, I will lie low there.', '...# by tonight. Do not call this number again.', '...meet me in #. Bring cash.'];
+const BREAKS = [['He shoved a delivery cart into me! He is loose!', 'He vaulted a railing, I have to go around!', 'He cut through a crowd, I lost my grip on him!'],
+  ['He rammed my bumper and swerved off! Still on him, barely!', 'He cut across oncoming traffic, I had to brake!', 'He mounted the kerb and squeezed past a bus!']];
+
 /* ---------------- game ---------------- */
 export function createGame(vIndex, dIndex, hooks) {
   const P = VILLAINS[vIndex], D = DIFFS[dIndex];
   const sn = nid(P.start[0], P.start[1]);
   const G = { P, D, dIndex, now: 0, running: true, paused: false, energy: 100, log: [], zones: [], feeds: [], locks: {}, spikes: [],
-    charges: 2, coffee: 3, radioArmed: false, later: [], stats: { hacks: 0, tags: 0, miss: 0, traces: 0, dispatch: 0, tools: 0 }, lastKnown: null, tips: [], tipT: 18, spotT: 0, result: null,
+    charges: 2, coffee: 3, radioArmed: false, later: [], stats: { hacks: 0, tags: 0, miss: 0, traces: 0, dispatch: 0, tools: 0, chases: 0, breaks: 0 }, chase: null, tapT: 50 + Math.random() * 20, lastKnown: null, tips: [], tipT: 18, spotT: 0, result: null,
     trace: 0, traceLock: 0, traceWarn: false, lockSeen: {},
-    v: { mv: mover(startAt()), mounted: false, mountedUntil: 0, mountLock: 0, disguise: 0, scan: 0, stun: 0, wait: 0, goal: null, alert: 0, fleeing: false },
+    v: { mv: mover(startAt()), mounted: false, mountedUntil: 0, mountLock: 0, disguise: 0, scan: 0, stun: 0, wait: 0, goal: null, alert: 0, fleeing: false, sprint: 0, duck: 0 },
     police: [], npcs: [] };
   function startAt() {   // one or two hops away from where he was reported, on streets he can use
     let n = sn; const ok = e => P.mode === 'car' ? (e.type === 'road' || e.type === 'hwy') : (e.type === 'road' || e.type === 'alley');
@@ -153,7 +159,7 @@ export function createGame(vIndex, dIndex, hooks) {
 
   // police
   const cands = nodes.filter(n => !n.ex && Math.hypot(n.x - nodes[sn].x, n.y - nodes[sn].y) > 230 && Math.hypot(n.x - nodes[sn].x, n.y - nodes[sn].y) < 480);
-  for (let i = 0; i < 3; i++) { const n = cands.splice(Math.floor(Math.random() * cands.length), 1)[0] || nodes[(i * 17 + 5) % N]; G.police.push({ id: i + 1, mv: mover(n.id), order: null, wait: 0 }) }
+  for (let i = 0; i < 3; i++) { const n = cands.splice(Math.floor(Math.random() * cands.length), 1)[0] || nodes[(i * 17 + 5) % N]; G.police.push({ id: i + 1, mv: mover(n.id), order: null, wait: 0, stun: 0 }) }
   // pedestrians and traffic
   const walk = edges.filter(e => e.type === 'alley' || e.type === 'road'), drive = edges.filter(e => e.type === 'road' || e.type === 'hwy');
   for (let i = 0; i < 520; i++) {
@@ -180,7 +186,7 @@ export function createGame(vIndex, dIndex, hooks) {
       case 'subway': if (!P.sub) return 0; s = SUB; break;
       case 'tunnel': if (!P.tun) return 0; s = TUN; break;
     }
-    return s * D.spd * (G.v.alert > G.now ? 1.15 : 1);
+    return s * D.spd * (G.v.alert > G.now ? 1.15 : 1) * (G.v.sprint > G.now ? 1.3 : 1);   // sprints while a patrol is on him
   }
   function zoneF(e, x, y) {
     let f = 1; for (const z of G.zones) { if (G.now >= z.until || Math.hypot(z.x - x, z.y - y) > z.r) continue;
@@ -259,7 +265,9 @@ export function createGame(vIndex, dIndex, hooks) {
   const pCost = e => { const s = pBase(e); return s ? e.len / s : Infinity };
   function updPolice(dt) {
     for (const p of G.police) {
-      const mv = p.mv, target = p.order != null ? p.order : (G.lastKnown ? G.lastKnown.node : null);
+      if (G.now < p.stun) continue;   // knocked off his line by a breakaway
+      const chasing = G.chase && G.chase.p === p && G.now - G.chase.seen < 1;   // eyes on him: drive at him, not at the old fix
+      const mv = p.mv, target = chasing ? G.v.mv.to : p.order != null ? p.order : (G.lastKnown ? G.lastKnown.node : null);
       if (!mv.e) {
         if (G.now < p.wait) continue;
         if (target == null || target === mv.from) { if (p.order === mv.from) p.order = null; continue }
@@ -312,6 +320,8 @@ export function createGame(vIndex, dIndex, hooks) {
       G.stats.tags++; const v = G.v.mv; setKnown(v.x, v.y, 'tag');
       if (G.lastTag && G.lastTag.f === f && G.now - G.lastTag.t < 8) { G.lastTag.t = G.now; hooks && hooks.onTag && hooks.onTag(true); return }   // fix refreshed quietly
       G.lastTag = { f, t: G.now };
+      G.energy = Math.min(100, G.energy + 6); G.trace = Math.max(0, G.trace - 8);   // a clean tag pays back: HQ masks the session
+      hooks.toast && hooks.toast('CLEAN TAG · +6 BANDWIDTH · -8 TRACE');
       say('HQ', 'Tag confirmed on ' + nodes[f.node].camId + '. Patrols are moving to ' + place(nodes[G.lastKnown.node]) + '.', 'b');
       hooks && hooks.onTag && hooks.onTag(true);
     } else {
@@ -361,9 +371,48 @@ export function createGame(vIndex, dIndex, hooks) {
   };
   G.drinkCoffee = () => { if (G.coffee <= 0) { hooks.toast('THE CUP IS EMPTY'); return false } G.coffee--; G.energy = Math.min(100, G.energy + 35); return true };
 
+  /* ---- pursuit: a patrol on his heels. He sprints, may break away, and can lose them ---- */
+  function startChase(p) {
+    const v = G.v.mv;
+    G.chase = { p, seen: G.now, start: G.now, broke: false, fixT: G.now };
+    G.v.sprint = G.now + 8; G.v.alert = Math.max(G.v.alert, G.now + 14); G.v.wait = 0; G.stats.chases++;
+    setKnown(v.x, v.y, 'police');
+    say('P' + p.id, 'Visual on the suspect near ' + area(v.x, v.y) + '. He is running! In pursuit!', 'b');
+    hooks.onChase && hooks.onChase(true);
+  }
+  function updChase() {
+    const c = G.chase, p = c.p, v = G.v.mv, d = Math.hypot(p.mv.x - v.x, p.mv.y - v.y);
+    const sees = !G.underground() && !G.disguised() && G.v.duck <= G.now && d < D.spot * 1.4;
+    if (sees) { c.seen = G.now; if (G.now - c.fixT > 1.5) { c.fixT = G.now; setKnown(v.x, v.y, 'police') } }
+    // breakaway: once per chase, when the patrol is about to grab him
+    if (sees && !c.broke && d < 24) {
+      c.broke = true;
+      if (Math.random() < [.35, .5, .65][G.dIndex]) {
+        p.stun = G.now + 4.5; G.v.sprint = G.now + 8; G.v.duck = G.now + 4; G.stats.breaks++;   // ducks out of sight for a moment
+        say('P' + p.id, BREAKS[P.mode === 'car' ? 1 : 0][Math.floor(Math.random() * 3)], 'w');
+      }
+    }
+    if (G.now - c.seen > 3) {
+      G.chase = null; G.spotT = G.now + 3;
+      say('P' + p.id, 'Lost visual near ' + area(G.lastKnown.x, G.lastKnown.y) + '. Need eyes on him, Ghost!', 'w');
+      hooks.onChase && hooks.onChase(false);
+    }
+  }
+  function grade() {
+    const S = G.stats, par = P.par * [1, 1.15, 1.3][G.dIndex];
+    const medals = [];
+    if (!S.traces) medals.push('GHOST SIGNAL');   // never traced
+    if (!S.miss && S.tags) medals.push('SHARP EYE');   // no wrong tags
+    if (G.ambush) medals.push('AMBUSH');
+    if (S.breaks) medals.push('HOT PURSUIT');
+    const r = (G.now + S.traces * 25 + S.miss * 6) / par - medals.length * .05;
+    return { par, grade: GRADES[r < .5 ? 0 : r < .8 ? 1 : r < 1.15 ? 2 : r < 1.6 ? 3 : 4], medals };
+  }
+  G.grade = grade;
   function end(win, why) {
     if (!G.running) return; G.running = false;
     G.result = { win, why, time: G.now };   // no time limit: the catch time is the score
+    if (win) Object.assign(G.result, grade());
     hooks && hooks.onEnd && hooks.onEnd(G.result);
   }
 
@@ -375,9 +424,10 @@ export function createGame(vIndex, dIndex, hooks) {
     updPolice(dt); updNpcs(dt);
     const v = G.v.mv, under = G.underground();
     // police eyes
-    if (!under && G.now > G.spotT) {
-      for (const p of G.police) { if (Math.hypot(p.mv.x - v.x, p.mv.y - v.y) < D.spot && !G.disguised()) { setKnown(v.x, v.y, 'police'); say('P' + p.id, 'Visual on the suspect near ' + area(v.x, v.y) + '. In pursuit!', 'b'); G.spotT = G.now + 4; break } }
+    if (!under && !G.chase && G.now > G.spotT) {
+      for (const p of G.police) { if (Math.hypot(p.mv.x - v.x, p.mv.y - v.y) < D.spot && !G.disguised()) { startChase(p); break } }
     }
+    if (G.chase) updChase();
     // citizen tips when the trail is cold
     G.tipT -= dt;
     if (G.tipT <= 0) {
@@ -389,10 +439,21 @@ export function createGame(vIndex, dIndex, hooks) {
         say('CITIZEN', 'I think I saw the guy from the news... ' + (G.disguised() ? 'someone acting nervous' : P.look.toLowerCase()) + ', somewhere around ' + title(district(tx, ty)) + '.', 'w');
       }
     }
-    G.tips = G.tips.filter(t => G.now - t.t < 25);
+    // phone tap: now and then HQ overhears where he is heading. The plan may change, so it is a lead, not a fix
+    G.tapT -= dt;
+    if (G.tapT <= 0) {
+      G.tapT = 55 + Math.random() * 25;
+      const g = nodes[G.v.goal];
+      if (g && !G.chase && (!G.lastKnown || G.now - G.lastKnown.t > 12)) {
+        G.tips.push({ x: g.x, y: g.y, r: 150, t: G.now, kind: 'tap' });
+        say('INTERCEPT', 'Phone tap on a burner near his last cell: "' + TAPS[Math.floor(Math.random() * TAPS.length)].replace('#', title(district(g.x, g.y))) + '" He may change plans.', 'g');
+        hooks.onTap && hooks.onTap();
+      }
+    }
+    G.tips = G.tips.filter(t => G.now - t.t < (t.kind === 'tap' ? 40 : 25));
     // trace: every open feed past the first keeps it climbing, otherwise it cools down
     G.trace = Math.max(0, Math.min(99.9, G.trace + (Math.max(0, G.feeds.length - 1) * TRACE.perFeed - TRACE.decay) * dt));
-    if (G.trace >= 75 && !G.traceWarn) { G.traceWarn = true; say('HQ', 'Trace at 75%. Ease off the cameras or city security will find us.', 'w') }
+    if (G.trace >= 75 && !G.traceWarn) { G.traceWarn = true; hooks.onWarn && hooks.onWarn(); say('HQ', 'Trace at 75%. Ease off the cameras or city security will find us.', 'w') }
     if (G.trace < 50) G.traceWarn = false;
     // sensors: frozen junctions and closed stations report him without any camera
     if (!under && !G.disguised()) {
@@ -404,7 +465,10 @@ export function createGame(vIndex, dIndex, hooks) {
     }
     G.zones = G.zones.filter(z => z.until > G.now); G.spikes = G.spikes.filter(s => s.until > G.now);
     G.feeds = G.feeds.filter(f => f.until > G.now);
-    if (!under) for (const p of G.police) if (Math.hypot(p.mv.x - v.x, p.mv.y - v.y) < CAP) return end(true, 'Patrol P' + p.id + ' made the arrest near ' + area(v.x, v.y) + '.');
+    if (!under) for (const p of G.police) if (Math.hypot(p.mv.x - v.x, p.mv.y - v.y) < CAP) {
+      G.ambush = !p.mv.e && !(G.chase && G.chase.p === p);   // he walked into a patrol that was already waiting
+      return end(true, G.ambush ? 'He ran straight into P' + p.id + ', waiting near ' + area(v.x, v.y) + '. Arrest made.' : 'Patrol P' + p.id + ' made the arrest near ' + area(v.x, v.y) + '.');
+    }
   };
   return G;
 }
