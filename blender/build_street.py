@@ -322,8 +322,7 @@ pr.cyl('Mast', .05, 4.0, (0, 0, 2.0), M['steelL'], seg=5)
 pr.ico('Light', .12, (0, 0, 4.05), M['red'], sub=1)
 pr = Prop('WallAC')            # outdoor unit hung on a facade, front faces +X
 pr.box('Body', (.32, .8, .58), (.16, 0, 0), M['acbody'])
-pr.cyl('Fan', .2, .03, (.33, -.08, 0), M['fan'], seg=10, rot=(0, math.pi / 2, 0))
-pr.box('Bracket', (.34, .05, .05), (.17, -.35, -.31), M['steel']); pr.box('Bracket', (.34, .05, .05), (.17, .35, -.31), M['steel'])
+pr.box('Fan', (.03, .36, .36), (.33, -.08, 0), M['fan'])   # a flat grille: 1600 of these hang on the facades
 pr = Prop('Manhole')
 pr.cyl('Lid', .38, .03, (0, 0, .015), M['manhole'], seg=12)
 
@@ -377,7 +376,7 @@ pr = Prop('GuardRail')         # 2.5 m pedestrian fence along the kerb (runs alo
 for y in (-1.2, 1.2): pr.box('Post', (.07, .07, 1.0), (0, y, .5), M['rail'])
 pr.box('Top', (.06, 2.5, .07), (0, 0, .98), M['rail'])
 pr.box('Mid', (.04, 2.5, .05), (0, 0, .25), M['rail'])
-for k in range(-5, 6): pr.box('Bar', (.025, .025, .7), (0, k * .2, .6), M['rail'])
+for k in (-.8, -.4, 0, .4, .8): pr.box('Bar', (.03, .03, .7), (0, k, .6), M['rail'])   # 5 bars keep it cheap: ~1000 of these line the kerbs
 pr.box('Band', (.05, 2.4, .08), (0, 0, .85), M['railY'])
 
 pr = Prop('CCTVPole')          # city camera mast, camera looks toward -Y
