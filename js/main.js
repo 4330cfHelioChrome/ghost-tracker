@@ -16,7 +16,7 @@ let G = null, city = null, selV = 0, selD = 1, mode = 'room', radioMsg = { who: 
 /* ---------- renderer / scene ---------- */
 const stage = $('stage');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setPixelRatio(Math.min(1.5, devicePixelRatio)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .95; renderer.outputColorSpace = THREE.SRGBColorSpace;
 stage.prepend(renderer.domElement);
 const scene = new THREE.Scene(); scene.background = new THREE.Color('#04070c'); scene.fog = new THREE.Fog('#04070c', 9, 26);
@@ -43,6 +43,30 @@ const laptopTex = tex(laptop.canvas), fileTex = tex(caseFile.canvas), lcdTex = t
 
 /* ---------- laptop screen: OS canvas + live CCTV renders composited in a shader ---------- */
 const feedRT = [[1280, 720], [480, 270], [480, 270], [480, 270]].map(([w, h]) => new THREE.WebGLRenderTarget(w, h, { samples: 4 }));
+
+/* ---------- quality: steps down by itself when the frame rate stays low; ?q=high|med|low forces one, ?perf shows a meter ---------- */
+const QUALITY = [
+  { name: 'HIGH', pr: 1.5, main: [1280, 720], msaa: 4, mainEvery: 1, uiEvery: 1 },
+  { name: 'MED', pr: 1.0, main: [1024, 576], msaa: 2, mainEvery: 2, uiEvery: 2 },
+  { name: 'LOW', pr: .75, main: [800, 450], msaa: 0, mainEvery: 2, uiEvery: 3 },
+];
+const qs = new URLSearchParams(location.search), forcedQ = { high: 0, med: 1, low: 2 }[qs.get('q')];
+let qLevel = forcedQ ?? 0, Q = QUALITY[qLevel];
+function applyQuality(level) {
+  qLevel = level; Q = QUALITY[level];
+  renderer.setPixelRatio(Math.min(Q.pr, devicePixelRatio)); resize();
+  feedRT[0].setSize(Q.main[0], Q.main[1]); for (const rt of feedRT) if (rt.samples !== Q.msaa) { rt.samples = Q.msaa; rt.dispose() }
+}
+const perf = { on: qs.has('perf'), el: null, frames: 0, t0: performance.now(), slow: 0, fps: 0, ms: 0, calls: 0, tris: 0 };
+if (perf.on) { perf.el = document.createElement('div'); perf.el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;font:12px monospace;color:#d3d9de;background:rgba(10,13,16,.85);padding:6px 8px;border:1px solid rgba(170,185,200,.2);white-space:pre;pointer-events:none'; document.body.appendChild(perf.el); renderer.info.autoReset = false }
+function perfTick() {
+  perf.frames++; const now = performance.now(), span = now - perf.t0;
+  if (span < 2000) return;
+  perf.fps = perf.frames * 1000 / span; perf.ms = span / perf.frames; perf.frames = 0; perf.t0 = now;
+  // only judge while the CCTV city is being drawn (laptop open) and the tab is visible
+  if (forcedQ == null && mode === 'laptop' && !document.hidden) { perf.slow = perf.fps < 42 ? perf.slow + 1 : 0; if (perf.slow >= 2 && qLevel < QUALITY.length - 1) { applyQuality(qLevel + 1); perf.slow = 0 } }
+  if (perf.el) perf.el.textContent = `${perf.fps.toFixed(0)} FPS  ${perf.ms.toFixed(1)} ms\nQUALITY ${Q.name}  x${renderer.getPixelRatio()}\ncalls ${perf.calls}  tris ${(perf.tris / 1000).toFixed(0)}k`;
+}
 const screenMat = new THREE.ShaderMaterial({
   toneMapped: false,
   uniforms: { ui: { value: laptopTex }, f0: { value: feedRT[0].texture }, f1: { value: feedRT[1].texture }, f2: { value: feedRT[2].texture }, f3: { value: feedRT[3].texture },
@@ -293,6 +317,7 @@ function resize() {
   if (O.LaptopScreen && mode !== 'room') setView(mode, true);
 }
 addEventListener('resize', resize); resize();
+if (forcedQ != null) applyQuality(forcedQ);
 if (document.fonts) document.fonts.ready.then(() => { resetStatic(); if (G) { caseFile.draw(G.P); fileTex.needsUpdate = true } });
 const clock = new THREE.Clock(); let frame = 0, mx = 0, my = 0;
 addEventListener('pointermove', e => { mx = e.clientX / innerWidth - .5; my = e.clientY / innerHeight - .5 });
@@ -308,14 +333,14 @@ function loop() {
   // hover glow on props
   for (const [m, grp] of hoverMats) { const on = hoverGrp && hoverGrp.name === grp; m.material.emissive && m.material.emissive.setHex(on ? 0x0a3a44 : 0x000000) }
   if (O.LaptopScreen && (mode === 'laptop' || frame % 3 === 0)) {
-    laptop.draw(G); laptopTex.needsUpdate = true;
+    if (frame % Q.uiEvery === 0) { laptop.draw(G); laptopTex.needsUpdate = true }
     const rects = G ? laptop.feedRects() : [];
-    if (rects.length && city) city.update(G, t);
+    if (rects.length && city) city.update(G, t, rects.map(r => nodes[r.node]));
     for (let i = 0; i < 4; i++) {
       const r = rects[i], u = screenMat.uniforms['r' + i].value;
       if (!r) { u.set(-1, -1, -1, -1); continue }
       u.set(r.rect[0] / SW, r.rect[1] / SH, (r.rect[0] + r.rect[2]) / SW, (r.rect[1] + r.rect[3]) / SH);
-      if (i === 0 || frame % 3 === i - 1) city.render(renderer, nodes[r.node], feedRT[i]);
+      if (i === 0 ? frame % Q.mainEvery === 0 : frame % 3 === i - 1) city.render(renderer, nodes[r.node], feedRT[i]);
     }
     screenMat.uniforms.time.value = t;
   }
@@ -326,7 +351,9 @@ function loop() {
   }
   screenGlow.intensity = .7 + Math.sin(t * 13) * .05;
   if (G) $('clock').textContent = fmtTime(G.now);
-  composer.render(); requestAnimationFrame(loop);
+  composer.render();
+  if (perf.on) { perf.calls = renderer.info.render.calls; perf.tris = renderer.info.render.triangles; renderer.info.reset() }
+  perfTick(); requestAnimationFrame(loop);
 }
 loop();
-window.__gt = { get G() { return G }, get city() { return city }, renderer, nodes, start, setView, act, get mode() { return mode }, laptop, O, camera, setV: i => { selV = i } };
+window.__gt = { get G() { return G }, get city() { return city }, renderer, get quality() { return Q.name }, applyQuality, nodes, start, setView, act, get mode() { return mode }, laptop, O, camera, setV: i => { selV = i } };
