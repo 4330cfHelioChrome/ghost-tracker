@@ -407,6 +407,7 @@ M.update({
     'eye': mat('Eye', (0.015, 0.012, 0.01), 0.3),
     'white': mat('ClothWhite', (0.85, 0.86, 0.88), 0.8),
     'navy': mat('PoliceNavy', (0.02, 0.035, 0.09), 0.7),
+    'caseR': mat('CaseRed', (0.85, 0.03, 0.04), 0.4),
     'hatY': mat('HardHat', (0.95, 0.62, 0.05), 0.35),
     'helmet': mat('HelmetShell', (0.05, 0.05, 0.06), 0.18, 0.2),
     'visor': mat('VisorGlass', (0.02, 0.025, 0.035), 0.05, 0.7),
@@ -575,6 +576,10 @@ for s in (-1, 1): pr.strut('Strap', (s * .07, -.128, .2), (s * .09, -.09, .575),
 pr.body('ToolBelt', [(.07, .174, .13, 0), (.115, .17, .128, 0)], M['bag']); pr.bbox('Pouch', (.05, .09, .12), (.18, 0, .05), M['bag'], .015)
 pr = Prop('Wear_Helmet')
 pr.body('Shell', [(.06, .09, .105, .01), (.1, .112, .13, .004), (.18, .122, .142, .004), (.25, .113, .13, .008), (.31, .075, .085, .01), (.33, .025, .03, .01)], M['helmet'], seg=18); pr.bbox('Visor', (.19, .05, .1), (0, -.122, .185), M['visor'], .02, seg=2); pr.box('HelmStripe', (.03, .2, .01), (0, .01, .328), M['white'])
+pr = Prop('Wear_Case')         # red briefcase, origin = ground under the hand; the one thing his doubles do not carry
+pr.bbox('Case', (.13, .5, .36), (0, 0, .32), M['caseR'], .02); pr.box('Trim', (.136, .02, .36), (0, -.17, .32), M['trim']); pr.box('Trim', (.136, .02, .36), (0, .17, .32), M['trim'])
+pr.box('Handle', (.03, .16, .025), (0, 0, .555), M['trim'])
+for s in (-1, 1): pr.box('Handle', (.03, .025, .06), (0, s * .07, .525), M['trim'])
 pr = Prop('Wear_PoliceCap')
 pr.body('Crown', [(.215, .092, .108, .006), (.25, .098, .114, .004), (.29, .118, .134, .002), (.31, .105, .12, .004)], M['navy'], seg=18); pr.body('Band', [(.215, .0935, .1095, .006), (.24, .0975, .1135, .005)], M['white'], seg=18); pr.bbox('Peak', (.14, .08, .012), (0, -.135, .218), M['pillar'], .005, rot=(.35, 0, 0)); pr.box('Badge', (.035, .008, .035), (0, -.127, .267), M['zip'])
 pr = Prop('Wear_PoliceVest')
