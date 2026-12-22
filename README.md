@@ -23,6 +23,18 @@ A 3D browser manhunt prototype. You are the **Ghost**: an invisible operator in 
 5. There is no time limit. The clock counts up and your **catch time** is the score; the fastest catch per suspect and difficulty is saved as your record and shown on the suspect cards. The end screen also lists hacks, tags, wrong tags, traces and patrol orders.
    - **Test build:** escaping through a city gate is switched off (`ESCAPE_ENABLED` in `js/sim.js`). The suspect roams the city toward places that suit his style, away from patrols and from where he was last seen, and runs when a patrol gets within about 140 m.
 
+### Reading the screen
+
+- **Room labels** float over the laptop, coffee, radio and case file with their key, what they do and how much is left.
+- **Hunt tracker**: the strip under the top bar shows the four steps **FIND > TAG > CLOSE IN > ARREST**, highlights the current one and gives one line of advice. The app to open pulses in the dock and suggested junctions get turning brackets. It only uses what you can already see. **H** turns the advice off or on (remembered in the browser).
+- **Cost preview**: hover a camera, junction, station or tool to see what a click does. The BANDWIDTH and TRACE bars mark the part it would use, then the number floats up from the gauge once you spend it.
+- **Digital zoom**: point at the main feed for a sharp close-up. After a correct tag, brackets lock onto him for a few seconds and the zoom follows him. A wrong tag leaves a red cross where you clicked.
+- **Patrol routes**: moving dashes show where each patrol is driving, with the seconds left next to its name. With the radio armed, hovering a junction shows which patrol would go and when it arrives.
+- **Last fix**: rings run out from every new fix, and a growing circle shows how far he can be by now.
+- **Warnings**: red and blue screen edges in a pursuit, a red edge at 75+ TRACE, and a torn picture when you are traced.
+- **Tools on camera**: net drones, spike strips and closed station shutters appear in the feeds.
+- **Arrest and debrief**: a win cuts to a bodycam shot (click to skip). The debrief replays his real route, the patrols and your actions on the map, and a bar shows how far you were from the next grade.
+
 ### TRACE: why you cannot just watch every camera
 
 Hacking cameras is noisy. The **TRACE** meter in the top bar goes up by 22 for each new hack (8 to refresh a feed, 10 for a wrong tag). Each open feed past the first keeps it climbing, and it cools down by 2.5/s otherwise. A new feed also needs 2 seconds to connect. At 100, city security cuts every feed, CCTV is locked for 20 s, and the suspect is tipped off: he moves faster and avoids camera junctions for 18 s.
@@ -63,7 +75,7 @@ A catch is graded **S/A/B/C/D** against the suspect's par time (x1.15 on OPERATO
 | Oh Taesik | Untraceable car, fast on highways | Spike Strip |
 | Park Changsu | Sewers and construction tunnels | Thermal Sat |
 
-Other controls: **1-6** open a laptop app, **Esc** / right-click to lean back or cancel, **P** to pause.
+Other controls: **1-6** open a laptop app, **Esc** / right-click to lean back or cancel, **H** to turn hints on or off, **P** to pause.
 
 ## Performance
 
@@ -71,7 +83,7 @@ Add `?perf` to the URL to show a meter (FPS, frame time, quality, draw calls and
 
 The game picks its quality by itself: if the frame rate stays under about 42 FPS for 4 seconds while the laptop is open, it steps down from HIGH to MED to LOW (lower pixel ratio, smaller main CCTV render, less MSAA, laptop screen and main feed redrawn every 2nd or 3rd frame). Force a level with `?q=high`, `?q=med` or `?q=low` (they combine: `?perf&q=med`).
 
-Static street props are grouped into 330 m map cells, so a CCTV camera only draws the cells in its view, and small props (bollards, AC units, rails, tables...) are skipped beyond 240 m. Cars and people far from every open feed are simulated but not drawn. One CCTV view went from about 1,040k to 690k triangles.
+Static street props are grouped into 330 m map cells, so a CCTV camera only draws the cells in its view, and small props (bollards, AC units, rails, tables...) are skipped beyond 240 m. Cars and people far from every open feed are simulated but not drawn. Cars and people use full models near the camera and light `_Lo` models further away. Lower quality levels switch to the light models sooner and skip small props closer to the camera. A CCTV view averages about 850k triangles on HIGH and 800k on LOW.
 
 ## Project structure
 
@@ -80,6 +92,8 @@ index.html                 page, HUD overlays, import map for three.js (CDN)
 js/main.js                 3D scene: loads the model, camera views, raycasting, coffee/radio/file interactions
 js/sim.js                  game simulation: city graph, suspect AI, police, pedestrians, tools
 js/laptop.js               GHOST_OS: multi-app laptop UI (map, CCTV, traffic, metro, ops, intel) drawn to the screen canvas
+js/guide.js                the hunt tracker: which step you are in and what to try next
+js/debrief.js              end screen: map replay of the chase and the grade bar
 js/city3d.js               low-poly 3D city rendered from each hacked camera (streets, crowds, cars, neon, police)
 js/props.js                canvas textures for the case file paper and the walkie-talkie LCD
 blender/build_bundle.py    generates every low-poly room prop with Blender's Python API (bpy)
@@ -144,6 +158,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **Models and readability.** Room rebuilt with a brick wall, plank desk, sprung brass lamp, potted plant, books, headphones, phone, notebook, and a more detailed laptop, mug and radio. Smoother cars, taxis, SUVs, police cars, buses, people, trees, lamps and traffic lights, with light versions for distance. Each suspect has his own outfit parts. New hunt tracker with advice, room labels, cost previews, floating gauge numbers, digital zoom and lock-on, patrol routes with arrival times, radio order preview, pursuit and TRACE screen effects, visible drones, spike strips and shutters, bodycam arrest shot, and a debrief with map replay and grade bar. Fixed: phone-tap rings are now really green (they were drawn amber like citizen tips), the pursuit pill no longer covers TRACE, and the back button no longer covers the radio card.
 - **Fun pass.** Pursuits with sprinting, breakaways and lost contact; phone taps that hint where he is heading; clean tags refund bandwidth and TRACE; S-D grades with par times and four medals; best grade on the cards; sounds for tags, pursuits, phone taps, trace warnings and the result.
 - **Performance.** Cell-based culling for static props, distance culling for small props and far NPCs, lighter guard rail and wall AC models, pixel ratio capped at 1.5, automatic HIGH/MED/LOW quality, and a `?perf` meter.
 - **v9: Han River.** The river is now an animated water shader with swell, rain rings and a sky sheen, plus long wobbling reflections of the bank and bridge lights that always run toward the camera watching them. Stepped concrete revetments, a riverside park with a red bike path and a walking path, park lamps, benches and trees. Bridges got girders, piers in the water and rows of rail lights. Two lit tour boats (new `CruiseBoat` prop, plus `Bench`) cruise up and down the river. Bus windows are dimmer. Cameras with no street behind them now hang at the corner instead of inside a block.
