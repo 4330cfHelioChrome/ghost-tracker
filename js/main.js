@@ -5,14 +5,16 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { VILLAINS, DIFFS, GRADES, createGame, nodes, nearestNode } from './sim.js';
+import { VILLAINS, DIFFS, GRADES, createGame, nodes, nearestNode, camBasis } from './sim.js';
 import { createCity } from './city3d.js';
 import { createLaptop, resetStatic, SW, SH, APPS } from './laptop.js';
 import { createCaseFile, createRadioLCD } from './props.js';
 import { playReplay, gradeBar } from './debrief.js';
 import { TRAINING, createTraining } from './tutorial.js';
+import { createAudio } from './audio.js';
 
 const $ = id => document.getElementById(id);
+const audio = createAudio();
 let G = null, city = null, selV = 0, selD = 1, mode = 'room', radioMsg = { who: '', msg: '' };
 
 /* ---------- renderer / scene ---------- */
@@ -172,6 +174,7 @@ function targetFor(name) {
   return { p, q: new THREE.Quaternion().setFromRotationMatrix(m) };
 }
 function setView(name, instant) {
+  if (!instant && name !== mode) audio.play(name === 'file' || mode === 'file' ? 'paper' : 'lean');
   mode = name; $('tip').style.display = 'none'; hoverGrp = null; const T = targetFor(name);
   tw.fromP.copy(camera.position); tw.fromQ.copy(camera.quaternion); tw.toP.copy(T.p); tw.toQ.copy(T.q); tw.t = instant ? 1 : 0;
   if (instant) { camera.position.copy(T.p); camera.quaternion.copy(T.q) }
@@ -186,6 +189,7 @@ function sipCoffee() {
   if (!G || !G.running) return;
   const mug = O.GRP_Mug; if (mug.userData.busy) return;
   if (!G.drinkCoffee()) return;
+  audio.play('sip');
   mug.userData.busy = true; const home = mug.userData.home.clone(), homeQ = mug.userData.homeQ.clone();
   const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion), down = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.quaternion);
   const near = camera.position.clone().addScaledVector(fwd, .3).addScaledVector(down, .1);
@@ -203,16 +207,19 @@ function setRadio(on) {
   const up = home.clone().add(new THREE.Vector3(0, .05, .06)), upQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.5, .35, 0)).premultiply(homeQ);
   const s0 = r.position.clone(), q0 = r.quaternion.clone();
   animate(r, .35, k => { const e = k * k * (3 - 2 * k); r.position.lerpVectors(s0, on ? up : home, e); r.quaternion.slerpQuaternions(q0, on ? upQ : homeQ, e) });
-  beep(on ? 880 : 440, .08);
+  audio.play('key', on);
   if (on) { laptop.setApp('map'); if (mode !== 'laptop') setTimeout(() => G && G.radioArmed && setView('laptop'), 380) }
 }
 
-/* ---------- audio (radio squelch) ---------- */
-let actx = null;
-function beep(f, d) { try { actx = actx || new AudioContext(); const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = f; o.type = 'square'; g.gain.value = .03; o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + d) } catch (e) {} }
-function chord(fs, step, d) { fs.forEach((f, i) => f && setTimeout(() => beep(f, d), i * step * 1000)) }
-function siren() { try { actx = actx || new AudioContext(); const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime; o.type = 'triangle'; g.gain.value = .035; for (let i = 0; i < 4; i++) { o.frequency.setValueAtTime(720, t + i * .3); o.frequency.linearRampToValueAtTime(980, t + i * .3 + .15) } o.connect(g).connect(actx.destination); o.start(); o.stop(t + 1.2) } catch (e) {} }
-function squelch() { try { actx = actx || new AudioContext(); const len = actx.sampleRate * .12, b = actx.createBuffer(1, len, actx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len); const s = actx.createBufferSource(), g = actx.createGain(); g.gain.value = .05; s.buffer = b; s.connect(g).connect(actx.destination); s.start() } catch (e) {} }
+/* ---------- sound settings: button, sliders, M key ---------- */
+function drawSound() { const v = audio.vol; $('snd').classList.toggle('off', v.muted); $('snd').title = v.muted ? 'Sound is off (M)' : 'Sound (M to mute)'; for (const i of $('sndBox').querySelectorAll('input')) i.value = v[i.dataset.v] * 100; $('sndMute').textContent = v.muted ? 'TURN ON (M)' : 'MUTE (M)' }
+const mute = () => { audio.setVol('muted', !audio.vol.muted); drawSound(); if (G && G.running) toast(audio.vol.muted ? 'SOUND OFF' : 'SOUND ON') };
+$('snd').onclick = () => $('sndBox').classList.toggle('hide'); $('sndMute').onclick = mute;
+for (const i of $('sndBox').querySelectorAll('input')) { i.oninput = () => { audio.setVol(i.dataset.v, i.value / 100); if (audio.vol.muted) audio.setVol('muted', false); drawSound() }; i.onchange = () => { if (i.dataset.v !== 'music') audio.play('ok'); i.blur() } }
+addEventListener('pointerdown', ev => { if (!$('sndBox').contains(ev.target) && !$('snd').contains(ev.target)) $('sndBox').classList.add('hide') });
+addEventListener('keydown', ev => { if (ev.key.toLowerCase() === 'm' && !ev.repeat && !ev.ctrlKey && !ev.metaKey) mute() });
+document.addEventListener('click', ev => { if (ev.target.closest && ev.target.closest('.btn, .card, #back, #coachExit')) audio.play('app') });
+drawSound();
 
 /* ---------- HUD helpers ---------- */
 let toastT = 0, subT = 0, ledT = 0, glitch = 0;
@@ -225,19 +232,19 @@ function say(who, msg, cls) {
 const fmtTime = (t, tenths) => String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(Math.floor(t % 60)).padStart(2, '0') + (tenths ? '.' + Math.floor(t * 10 % 10) : '');
 const hooks = {
   toast,
-  onRadio(who, msg, cls) { radioMsg = { who, msg }; ledT = performance.now() + 900; if (who !== 'YOU') squelch(); say(who, msg, cls) },
-  onTag(ok) { if (ok) chord([1200, 1600], .07, .09); else beep(200, .25) },
-  onChase(on) { if (on) { siren(); if (mode !== 'laptop') toast('PURSUIT · PATROL ON HIM') } else { beep(330, .18); toast('PATROL LOST SIGHT') } },
-  onTraced() { glitch = 1; chord([160, 120, 160, 90], .09, .12) },
-  onTap() { chord([1800, 2400, 1800, 2400], .05, .06) },
-  onWarn() { chord([440, 0, 440], .1, .12) },
+  onRadio(who, msg, cls) { radioMsg = { who, msg }; ledT = performance.now() + 900; if (who === 'YOU') audio.play('key', false); else audio.play('voice', who, msg); if (/Spike strip hit/.test(msg)) audio.play('burst'); say(who, msg, cls) },
+  onTag(ok) { audio.play(ok ? 'tag' : 'wrong') },
+  onChase(on) { if (on) { audio.play('chase'); if (mode !== 'laptop') toast('PURSUIT · PATROL ON HIM') } else { audio.play('lost'); toast('PATROL LOST SIGHT') } },
+  onTraced() { glitch = 1; audio.play('traced') },
+  onTap() { audio.play('tap') },
+  onWarn() { audio.play('warn') },
   onEnd(r) {
     G.radioArmed = false; const training = G.P.training;
     // no time limit: the score is how fast you made the arrest. Best = fastest catch per suspect and difficulty.
     let best = 0, isBest = false; if (training) { try { localStorage.setItem('gt3d-trained', '1') } catch (e) {} } else try { const k = 'gt3d-besttime-' + G.P.id + '-' + selD; best = +localStorage.getItem(k) || 0; if (r.win && (!best || r.time < best)) { best = r.time; isBest = true; localStorage.setItem(k, best) } } catch (e) {}
     if (r.win && !training) { try { const k = 'gt3d-bestgrade-' + G.P.id + '-' + selD, o = localStorage.getItem(k); if (!o || GRADES.indexOf(r.grade) < GRADES.indexOf(o)) localStorage.setItem(k, r.grade) } catch (e) {} }
     const g = G; if (r.win) {   // cut to the arrest before the debrief
-      const v = g.v.mv; $('subs').classList.remove('on'); $('tip').style.display = 'none'; setView('laptop'); laptop.startShot((g.nodeAt = nearestNode(v.x, v.y)).id); chord([700, 0, 523, 659, 784, 1047], .16, .14);
+      const v = g.v.mv; $('subs').classList.remove('on'); $('tip').style.display = 'none'; setView('laptop'); laptop.startShot((g.nodeAt = nearestNode(v.x, v.y)).id); audio.play('cuffs'); setTimeout(() => audio.play('win'), 900);
       clearTimeout(endT); endT = setTimeout(() => debrief(g, r, best, isBest), 5200); endNow = () => { clearTimeout(endT); debrief(g, r, best, isBest) };
     } else endT = setTimeout(() => debrief(g, r, best, isBest), 1200);
   }
@@ -246,7 +253,7 @@ let endT = 0, endNow = null;
 const MEDALS = { 'GHOST SIGNAL': 'never traced', 'SHARP EYE': 'no wrong tags', AMBUSH: 'he ran into a waiting patrol', 'HOT PURSUIT': 'he broke away, you still got him' };
 function debrief(g, r, best, isBest) {
   endNow = null; if (g !== G) return;
-  laptop.endShot(); setView('room'); if (!r.win) chord([392, 311, 233], .25, .22); else beep(110, .2);
+  laptop.endShot(); setView('room'); if (!r.win) audio.play('lose'); else if (!g.P.training) setTimeout(() => audio.play('stamp'), 350);
   const h = $('endTitle'), S = g.stats; h.textContent = r.win ? 'SUSPECT APPREHENDED' : 'SUSPECT ESCAPED'; h.className = r.win ? 'win' : 'lose';
   $('endSub').innerHTML = r.why + '<br><span class="big">' + fmtTime(r.time, true) + '</span>' + (isBest ? ' <b class="rec">NEW RECORD</b>' : best ? ' BEST ' + fmtTime(best, true) : '') + '<br><span style="color:var(--dim)">' + [[S.hacks, 'HACK'], [S.tags, 'TAG'], [S.miss, 'WRONG'], [S.traces, 'TRACED'], [S.dispatch, 'ORDER'], [S.chases, 'CHASE']].map(([n, w]) => n + ' ' + w + (n === 1 || /WRONG|TRACED/.test(w) ? '' : 'S')).join(' · ') + '</span>';
   $('retryBtn').textContent = g.P.training ? 'REPEAT TRAINING' : 'RETRY'; $('menuBtn').textContent = g.P.training ? 'PICK A REAL CASE' : 'CHOOSE SUSPECT';
@@ -262,18 +269,18 @@ function debrief(g, r, best, isBest) {
 /* ---------- laptop actions ---------- */
 function onLaptopAction(a) {
   if (!G || !G.running) return;
-  const ok = r => { beep(r ? 990 : 220, r ? .05 : .15) };
+  const ok = (r, snd = 'ok') => audio.play(r ? snd : 'deny');
   switch (a.type) {
-    case 'app': beep(660, .03); break;
+    case 'app': audio.play('app'); break;
     case 'hint': toast(a.msg); break;
     case 'dispatch': G.useTool('dispatch', a.node); setRadio(false); break;
-    case 'cam': ok(G.useTool('cctv', a.node)); break;
-    case 'traffic': ok(G.useTool('traffic', a.node)); break;
-    case 'lock': ok(G.useTool('lock', a.node)); break;
-    case 'counter': ok(G.useTool('counter', a.node)); break;
+    case 'cam': ok(G.useTool('cctv', a.node), 'hack'); break;
+    case 'traffic': ok(G.useTool('traffic', a.node), 'lights'); break;
+    case 'lock': ok(G.useTool('lock', a.node), 'shutter'); break;
+    case 'counter': ok(G.useTool('counter', a.node), { net: 'drone', lock: 'lockall', spike: 'spike' }[G.P.counter.key] || 'scan'); break;
     case 'feedClick': {
       const hit = city && city.pick(nodes[a.feed.node], a.fx, a.fy);
-      if (!hit) { toast('NOBODY THERE'); break }
+      if (!hit) { toast('NOBODY THERE'); audio.play('ui'); break }
       G.tag(a.feed, hit); laptop.flash(a.feed.node, hit.kind === 'v', G.now, a.fx, a.fy, hit.kind); break;
     }
   }
@@ -296,6 +303,7 @@ renderer.domElement.addEventListener('pointermove', ev => {
   } else if (mode === 'room') {
     const h = ray.intersectObjects(interact, true)[0]; hoverGrp = h ? grpOf(h.object) : null;
     if (hoverGrp) { cursor = 'pointer'; label = hoverGrp.userData.label }
+    if (G && G.running) audio.hover(hoverGrp ? hoverGrp.name : '');
   } else hoverGrp = null;
   renderer.domElement.style.cursor = cursor;
   if (!$('briefing').classList.contains('hide') || !$('end').classList.contains('hide')) label = '';   // no room hints over overlays
@@ -348,7 +356,7 @@ function start() {
   for (const g of interact) { g.position.copy(g.userData.home); g.quaternion.copy(g.userData.homeQ) }
   caseFile.draw(G.P); fileTex.needsUpdate = true;
   $('case').textContent = G.P.name.toUpperCase();
-  setView('room'); actx = actx || (window.AudioContext ? new AudioContext() : null);
+  setView('room');
 }
 $('startBtn').onclick = () => { inTraining = false; start() }; $('retryBtn').onclick = start;
 $('coachExit').onclick = () => $('menuBtn').onclick();
@@ -356,7 +364,7 @@ $('coachExit').onclick = () => $('menuBtn').onclick();
 let coachStep = -1;
 function drawCoach() {
   const on = coach && G && G.running && $('briefing').classList.contains('hide'); $('coach').classList.toggle('hide', !on); if (!on) return;
-  if (coach.update()) { chord([880, 1320], .08, .09); if (mode === 'file') setTimeout(() => { if (coach && mode === 'file' && coach.index === 1) toast('SPACE OPENS THE LAPTOP') }, 5000) }
+  if (coach.update()) { audio.play('step'); if (mode === 'file') setTimeout(() => { if (coach && mode === 'file' && coach.index === 1) toast('SPACE OPENS THE LAPTOP') }, 5000) }
   $('coach').classList.toggle('low', mode === 'laptop' && laptop.app === 'cctv'); $('coach').classList.toggle('side', mode === 'file' || (mode === 'laptop' && laptop.app !== 'cctv')); if (coach.index === coachStep || !coach.step) return;
   coachStep = coach.index; const s = coach.step;
   $('coachN').textContent = 'TRAINING ' + (coachStep + 1) + '/' + coach.total; $('coachT').textContent = s.title; $('coachDo').textContent = s.short || 'Let the patrols close in on him.'; $('coachWhy').textContent = s.why;
@@ -424,10 +432,11 @@ function loop() {
   if (G && G.chase && G.running) { screenGlow.color.setHex(Math.sin(t * 9) > 0 ? 0xff4050 : 0x4070ff); screenGlow.intensity = mode === 'laptop' ? .8 : 1.7 }
   else { screenGlow.color.setHex(0x55e0ff); screenGlow.intensity = .7 + Math.sin(t * 13) * .05 }
   drawMarks(); drawCoach();
+  { const f = G && laptop.app === 'cctv' && laptop.feedRects()[0], n = f && nodes[f.node]; audio.update(dt, { G, mode, app: laptop.app, feed: n && n.camPos ? n : null, basis: n && camBasis(n), cars: city ? city.actors.car : [], shot: !!laptop.shot, over: !$('end').classList.contains('hide') }) }
   if (G) $('clock').textContent = fmtTime(G.now);
   composer.render();
   if (perf.on) { perf.calls = renderer.info.render.calls; perf.tris = renderer.info.render.triangles; renderer.info.reset() }
   perfTick(); requestAnimationFrame(loop);
 }
 loop();
-window.__gt = { get G() { return G }, get city() { return city }, renderer, get quality() { return Q.name }, applyQuality, nodes, start, setView, act, get mode() { return mode }, laptop, O, camera, setV: i => { selV = i } };
+window.__gt = { get G() { return G }, get city() { return city }, renderer, get quality() { return Q.name }, applyQuality, nodes, start, setView, act, get mode() { return mode }, laptop, audio, O, camera, setV: i => { selV = i } };
