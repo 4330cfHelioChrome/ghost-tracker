@@ -6,6 +6,8 @@ A 3D browser manhunt prototype. You are the **Ghost**: an invisible operator in 
 
 ## How to play
 
+New here? Press **START TRAINING** on the first screen (the button is highlighted until you finish it once). A colleague, Han Sol, plays the suspect on a fixed route from Gangnam E5 to E6, and nine short lessons cover the case file, the laptop, tagging, radio orders, hacking and TRACE, refreshing a fix, coffee, red lights and the arrest. A card shows what to do and why. The training has no grade or record, he does not break away, and until the last lesson you cannot run out of bandwidth or be locked out. **EXIT** on the card returns to the menu.
+
 1. Pick a suspect and a difficulty, then press **START OPERATION**.
 2. Click the **laptop** (or press Space) to lean in. The laptop runs GHOST_OS. Each tool is its own app, opened from the left dock or with keys **1-6**:
    - **City Map (1)**: full-screen city map with police, cameras, stations, tips and your last fix. It never shows the suspect.
@@ -93,6 +95,7 @@ js/main.js                 3D scene: loads the model, camera views, raycasting, 
 js/sim.js                  game simulation: city graph, suspect AI, police, pedestrians, tools
 js/laptop.js               GHOST_OS: multi-app laptop UI (map, CCTV, traffic, metro, ops, intel) drawn to the screen canvas
 js/guide.js                the hunt tracker: which step you are in and what to try next
+js/tutorial.js             the training case: Han Sol's route, the nine lessons and when each one is done
 js/debrief.js              end screen: map replay of the chase and the grade bar
 js/city3d.js               low-poly 3D city rendered from each hacked camera (streets, crowds, cars, neon, police)
 js/props.js                canvas textures for the case file paper and the walkie-talkie LCD
@@ -103,7 +106,7 @@ assets/room.glb            glTF export of the bundle
 assets/room.json           the same GLB as base64 inside JSON (what the web page loads)
 assets/street_bundle.blend / street.glb / street.json   the street kit, same three formats
 assets/favicon.svg         favicon (ghost with a CCTV lens eye); favicon-32.png and apple-touch-icon.png are PNG copies
-scripts/check.mjs          headless smoke test: runs every suspect/difficulty with all tools, validates room.json and street.json
+scripts/check.mjs          headless smoke test: runs every suspect/difficulty with all tools, plays the training case at three speeds, validates room.json and street.json
 .github/workflows/pages.yml  CI: syntax + smoke test, then deploys to GitHub Pages
 ```
 
@@ -158,6 +161,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **Training case.** Nine guided lessons with a scripted suspect, a lesson card, a pointer that shows him if you do not find him, and a closing list of what changes in a real case.
 - **Models and readability.** Room rebuilt with a brick wall, plank desk, sprung brass lamp, potted plant, books, headphones, phone, notebook, and a more detailed laptop, mug and radio. Smoother cars, taxis, SUVs, police cars, buses, people, trees, lamps and traffic lights, with light versions for distance. Each suspect has his own outfit parts. New hunt tracker with advice, room labels, cost previews, floating gauge numbers, digital zoom and lock-on, patrol routes with arrival times, radio order preview, pursuit and TRACE screen effects, visible drones, spike strips and shutters, bodycam arrest shot, and a debrief with map replay and grade bar. Fixed: phone-tap rings are now really green (they were drawn amber like citizen tips), the pursuit pill no longer covers TRACE, and the back button no longer covers the radio card.
 - **Fun pass.** Pursuits with sprinting, breakaways and lost contact; phone taps that hint where he is heading; clean tags refund bandwidth and TRACE; S-D grades with par times and four medals; best grade on the cards; sounds for tags, pursuits, phone taps, trace warnings and the result.
 - **Performance.** Cell-based culling for static props, distance culling for small props and far NPCs, lighter guard rail and wall AC models, pixel ratio capped at 1.5, automatic HIGH/MED/LOW quality, and a `?perf` meter.
