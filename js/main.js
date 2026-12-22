@@ -5,10 +5,11 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { VILLAINS, DIFFS, GRADES, createGame, nodes } from './sim.js';
+import { VILLAINS, DIFFS, GRADES, createGame, nodes, nearestNode } from './sim.js';
 import { createCity } from './city3d.js';
 import { createLaptop, resetStatic, SW, SH, APPS } from './laptop.js';
 import { createCaseFile, createRadioLCD } from './props.js';
+import { playReplay, gradeBar } from './debrief.js';
 
 const $ = id => document.getElementById(id);
 let G = null, city = null, selV = 0, selD = 1, mode = 'room', radioMsg = { who: '', msg: '' };
@@ -34,14 +35,21 @@ const screenGlow = new THREE.PointLight(0x55e0ff, .9, 1.6, 1.5); screenGlow.posi
 const neonM = new THREE.PointLight(0xff2bd6, 2.5, 3.5, 1.5); neonM.position.set(-2.0, 1.6, -.5); scene.add(neonM);
 const neonC = new THREE.PointLight(0x00f0ff, 1.6, 3, 1.5); neonC.position.set(-2.0, 1.95, -.5); scene.add(neonC);
 const moon = new THREE.DirectionalLight(0x6080c0, .45); moon.position.set(2, 4, -8); scene.add(moon);
+// reflection probe of the cafe: warm lamp overhead, cool window behind, so metal, ceramic and glass have something to mirror
+{ const es = new THREE.Scene(); es.background = new THREE.Color(0x05070b);
+  const card = (c, k, w, h, x, y, z) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); es.add(m) };
+  card(0xffb070, 5, 2, 1.2, .5, 4, .5); card(0x5a7cb8, 1.4, 5, 2.4, 0, 1.5, -5); card(0xffa860, 3, .8, 1.8, 4, 1.2, -1); card(0x3a2c50, 1, 3, 3, -5, 1, 0); card(0x2a1c14, 1, 12, 12, 0, -4, 0);
+  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(es, .02).texture; scene.environmentIntensity = .55; pm.dispose() }
 const radioLight = new THREE.PointLight(0xff3355, 0, .6, 2); scene.add(radioLight);
 
 /* ---------- canvases → textures ---------- */
-const laptop = createLaptop(onLaptopAction), caseFile = createCaseFile(), lcd = createRadioLCD();
+let hintsOn = true; try { hintsOn = localStorage.getItem('gt3d-hints') !== '0' } catch (e) {}
+const laptop = createLaptop(onLaptopAction, { track: id => city && city.track(nodes[id]), hints: () => hintsOn }), caseFile = createCaseFile(), lcd = createRadioLCD();
 const tex = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t };
 const laptopTex = tex(laptop.canvas), fileTex = tex(caseFile.canvas), lcdTex = tex(lcd.canvas);
 
 /* ---------- laptop screen: OS canvas + live CCTV renders composited in a shader ---------- */
+const zoomRT = new THREE.WebGLRenderTarget(495, 279, { samples: 2 });   // sharp inset, rendered through its own narrow lens
 const feedRT = [[1280, 720], [480, 270], [480, 270], [480, 270]].map(([w, h]) => new THREE.WebGLRenderTarget(w, h, { samples: 4 }));
 
 /* ---------- quality: steps down by itself when the frame rate stays low; ?q=high|med|low forces one, ?perf shows a meter ---------- */
@@ -55,6 +63,7 @@ let qLevel = forcedQ ?? 0, Q = QUALITY[qLevel];
 function applyQuality(level) {
   qLevel = level; Q = QUALITY[level];
   renderer.setPixelRatio(Math.min(Q.pr, devicePixelRatio)); resize();
+  if (city) city.setDetail([1, .7, .4][level]);
   feedRT[0].setSize(Q.main[0], Q.main[1]); for (const rt of feedRT) if (rt.samples !== Q.msaa) { rt.samples = Q.msaa; rt.dispose() }
 }
 const perf = { on: qs.has('perf'), el: null, frames: 0, t0: performance.now(), slow: 0, fps: 0, ms: 0, calls: 0, tris: 0 };
@@ -70,10 +79,10 @@ function perfTick() {
 const screenMat = new THREE.ShaderMaterial({
   toneMapped: false,
   uniforms: { ui: { value: laptopTex }, f0: { value: feedRT[0].texture }, f1: { value: feedRT[1].texture }, f2: { value: feedRT[2].texture }, f3: { value: feedRT[3].texture },
-    r0: { value: new THREE.Vector4(-1, -1, -1, -1) }, r1: { value: new THREE.Vector4(-1, -1, -1, -1) }, r2: { value: new THREE.Vector4(-1, -1, -1, -1) }, r3: { value: new THREE.Vector4(-1, -1, -1, -1) }, time: { value: 0 } },
+    r0: { value: new THREE.Vector4(-1, -1, -1, -1) }, r1: { value: new THREE.Vector4(-1, -1, -1, -1) }, r2: { value: new THREE.Vector4(-1, -1, -1, -1) }, r3: { value: new THREE.Vector4(-1, -1, -1, -1) }, time: { value: 0 }, glitch: { value: 0 }, fz: { value: zoomRT.texture }, rz: { value: new THREE.Vector4(-1, -1, -1, -1) } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `
-    uniform sampler2D ui, f0, f1, f2, f3; uniform vec4 r0, r1, r2, r3; uniform float time; varying vec2 vUv;
+    uniform sampler2D fz; uniform vec4 rz; uniform sampler2D ui, f0, f1, f2, f3; uniform vec4 r0, r1, r2, r3; uniform float time, glitch; varying vec2 vUv;
     float rnd(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     vec3 grade(sampler2D t, vec2 q){
       vec2 c = q - .5; vec2 d = .5 + c * (1. + .07 * dot(c, c));                       // slight lens barrel
@@ -87,12 +96,16 @@ const screenMat = new THREE.ShaderMaterial({
     }
     bool inside(vec4 r, out vec2 q){ q = (vUv - r.xy) / (r.zw - r.xy); return r.x >= 0. && q.x >= 0. && q.x <= 1. && q.y >= 0. && q.y <= 1.; }
     void main(){
-      vec4 u = texture2D(ui, vUv); vec3 col = u.rgb; vec2 q;
-      if (inside(r0, q)) col = mix(grade(f0, q), u.rgb, u.a);
+      vec2 w = vUv; float row = floor(vUv.y * 46.), tick = floor(time * 14.);           // TRACE hit: rows of the picture tear sideways
+      if (glitch > .001) w.x = clamp(w.x + (rnd(vec2(row, tick)) - .5) * .09 * glitch * step(.55, rnd(vec2(tick, row + 3.))), 0., 1.);
+      vec4 u = texture2D(ui, w); vec3 col = u.rgb; vec2 q;
+      if (glitch > .001) { col.r = texture2D(ui, w + vec2(.006 * glitch, 0.)).r; col.b = texture2D(ui, w - vec2(.006 * glitch, 0.)).b; }
+      if (inside(rz, q)) col = mix(grade(fz, q), u.rgb, u.a);
+      else if (inside(r0, q)) col = mix(grade(f0, q), u.rgb, u.a);
       else if (inside(r1, q)) col = mix(grade(f1, q), u.rgb, u.a);
       else if (inside(r2, q)) col = mix(grade(f2, q), u.rgb, u.a);
       else if (inside(r3, q)) col = mix(grade(f3, q), u.rgb, u.a);
-      gl_FragColor = vec4(col, 1.);
+      gl_FragColor = vec4(col + (rnd(vUv * 700. + fract(time)) - .5) * .08 * glitch, 1.);
     }`
 });
 
@@ -117,7 +130,7 @@ function onModel(gltf, street) {
     }
   });
   O.LaptopScreen.material = screenMat;
-  city = createCity(street.scene);
+  city = createCity(street.scene); city.setDetail([1, .7, .4][qLevel]);
   O.CaseFilePaper.material = new THREE.MeshStandardMaterial({ map: fileTex, color: 0xa8a8a8, roughness: 1, emissive: 0xffffff, emissiveMap: fileTex, emissiveIntensity: .12 });
   O.RadioLCD.material = new THREE.MeshBasicMaterial({ map: lcdTex, toneMapped: false });
   O.RadioLED.material = O.RadioLED.material.clone();
@@ -161,7 +174,7 @@ function setView(name, instant) {
   mode = name; $('tip').style.display = 'none'; hoverGrp = null; const T = targetFor(name);
   tw.fromP.copy(camera.position); tw.fromQ.copy(camera.quaternion); tw.toP.copy(T.p); tw.toQ.copy(T.q); tw.t = instant ? 1 : 0;
   if (instant) { camera.position.copy(T.p); camera.quaternion.copy(T.q) }
-  $('back').classList.toggle('hide', name === 'room'); if (name === 'laptop') $('subs').classList.remove('on'); $('hud').classList.toggle('hide', name !== 'room'); $('hint').classList.toggle('hide', name !== 'room' || !G);
+  $('back').classList.toggle('hide', name === 'room'); if (name === 'laptop') $('subs').classList.remove('on'); $('hud').classList.toggle('hide', name !== 'room'); 
   bloom.strength = name === 'laptop' ? .15 : .5;
 }
 
@@ -201,7 +214,7 @@ function siren() { try { actx = actx || new AudioContext(); const o = actx.creat
 function squelch() { try { actx = actx || new AudioContext(); const len = actx.sampleRate * .12, b = actx.createBuffer(1, len, actx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len); const s = actx.createBufferSource(), g = actx.createGain(); g.gain.value = .05; s.buffer = b; s.connect(g).connect(actx.destination); s.start() } catch (e) {} }
 
 /* ---------- HUD helpers ---------- */
-let toastT = 0, subT = 0, ledT = 0;
+let toastT = 0, subT = 0, ledT = 0, glitch = 0;
 function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 1500) }
 function say(who, msg, cls) {
   if (mode === 'laptop') return;   // the laptop shows its own radio notification
@@ -213,7 +226,8 @@ const hooks = {
   toast,
   onRadio(who, msg, cls) { radioMsg = { who, msg }; ledT = performance.now() + 900; if (who !== 'YOU') squelch(); say(who, msg, cls) },
   onTag(ok) { if (ok) chord([1200, 1600], .07, .09); else beep(200, .25) },
-  onChase(on) { if (on) { siren(); toast('PURSUIT · PATROL ON HIM') } else { beep(330, .18); toast('PATROL LOST SIGHT') } },
+  onChase(on) { if (on) { siren(); if (mode !== 'laptop') toast('PURSUIT · PATROL ON HIM') } else { beep(330, .18); toast('PATROL LOST SIGHT') } },
+  onTraced() { glitch = 1; chord([160, 120, 160, 90], .09, .12) },
   onTap() { chord([1800, 2400, 1800, 2400], .05, .06) },
   onWarn() { chord([440, 0, 440], .1, .12) },
   onEnd(r) {
@@ -221,16 +235,23 @@ const hooks = {
     // no time limit: the score is how fast you made the arrest. Best = fastest catch per suspect and difficulty.
     let best = 0, isBest = false; try { const k = 'gt3d-besttime-' + G.P.id + '-' + selD; best = +localStorage.getItem(k) || 0; if (r.win && (!best || r.time < best)) { best = r.time; isBest = true; localStorage.setItem(k, best) } } catch (e) {}
     if (r.win) { try { const k = 'gt3d-bestgrade-' + G.P.id + '-' + selD, o = localStorage.getItem(k); if (!o || GRADES.indexOf(r.grade) < GRADES.indexOf(o)) localStorage.setItem(k, r.grade) } catch (e) {} }
-    setTimeout(() => {
-      setView('room'); r.win ? chord([523, 659, 784, 1047], .16, .14) : chord([392, 311, 233], .25, .22);
-      const h = $('endTitle'); h.textContent = r.win ? 'SUSPECT APPREHENDED' : 'SUSPECT ESCAPED'; h.className = r.win ? 'win' : 'lose';
-      const S = G.stats; $('endSub').innerHTML = r.why + '<br><br>' + (r.win ? 'CATCH TIME ' + fmtTime(r.time, true) + (isBest ? ' &nbsp; NEW RECORD' : best ? ' &nbsp; BEST ' + fmtTime(best, true) : '') : 'CHASE TIME ' + fmtTime(r.time, true) + (best ? ' &nbsp; BEST CATCH ' + fmtTime(best, true) : '')) + '<br><span style="color:var(--dim)">' + S.hacks + ' HACKS · ' + S.tags + ' TAGS · ' + S.miss + ' WRONG · ' + S.traces + ' TRACED · ' + S.dispatch + ' ORDERS · ' + S.chases + ' CHASES</span>';
-      const all = ['GHOST SIGNAL', 'SHARP EYE', 'AMBUSH', 'HOT PURSUIT'], why = { 'GHOST SIGNAL': 'never traced', 'SHARP EYE': 'no wrong tags', AMBUSH: 'he ran into a waiting patrol', 'HOT PURSUIT': 'he broke away and you still got him' };
-      $('grade').innerHTML = r.win ? '<div class="g ' + r.grade + '">' + r.grade + '</div><div class="md"><span style="border:0;color:var(--dim)">PAR ' + fmtTime(r.par) + '</span>' + all.map(m => '<span class="' + (r.medals.includes(m) ? '' : 'off') + '" title="' + why[m] + '">' + (r.medals.includes(m) ? '✓ ' : '· ') + m + '</span>').join('') + '</div>' : '';
-      $('end').classList.remove('hide'); $('tip').style.display = 'none';
-    }, 1200);
+    const g = G; if (r.win) {   // cut to the arrest before the debrief
+      const v = g.v.mv; $('subs').classList.remove('on'); $('tip').style.display = 'none'; setView('laptop'); laptop.startShot((g.nodeAt = nearestNode(v.x, v.y)).id); chord([700, 0, 523, 659, 784, 1047], .16, .14);
+      clearTimeout(endT); endT = setTimeout(() => debrief(g, r, best, isBest), 5200); endNow = () => { clearTimeout(endT); debrief(g, r, best, isBest) };
+    } else endT = setTimeout(() => debrief(g, r, best, isBest), 1200);
   }
 };
+let endT = 0, endNow = null;
+const MEDALS = { 'GHOST SIGNAL': 'never traced', 'SHARP EYE': 'no wrong tags', AMBUSH: 'he ran into a waiting patrol', 'HOT PURSUIT': 'he broke away, you still got him' };
+function debrief(g, r, best, isBest) {
+  endNow = null; if (g !== G) return;
+  laptop.endShot(); setView('room'); if (!r.win) chord([392, 311, 233], .25, .22); else beep(110, .2);
+  const h = $('endTitle'), S = g.stats; h.textContent = r.win ? 'SUSPECT APPREHENDED' : 'SUSPECT ESCAPED'; h.className = r.win ? 'win' : 'lose';
+  $('endSub').innerHTML = r.why + '<br><span class="big">' + fmtTime(r.time, true) + '</span>' + (isBest ? ' <b class="rec">NEW RECORD</b>' : best ? ' BEST ' + fmtTime(best, true) : '') + '<br><span style="color:var(--dim)">' + [[S.hacks, 'HACK'], [S.tags, 'TAG'], [S.miss, 'WRONG'], [S.traces, 'TRACED'], [S.dispatch, 'ORDER'], [S.chases, 'CHASE']].map(([n, w]) => n + ' ' + w + (n === 1 || /WRONG|TRACED/.test(w) ? '' : 'S')).join(' · ') + '</span>';
+  $('grade').innerHTML = r.win ? '<div class="g ' + r.grade + '">' + r.grade + '</div><div class="md">' + Object.entries(MEDALS).map(([m, why], i) => '<span class="' + (r.medals.includes(m) ? '' : 'off') + '" style="animation-delay:' + (.7 + i * .16) + 's">' + (r.medals.includes(m) ? '★ ' : '☆ ') + m + '<small>' + why + '</small></span>').join('') + '</div>' : '';
+  $('gradeBar').innerHTML = r.win ? gradeBar(r) : '';
+  $('end').classList.remove('hide'); $('tip').style.display = 'none'; playReplay($('replay'), g);
+}
 
 /* ---------- laptop actions ---------- */
 function onLaptopAction(a) {
@@ -247,7 +268,7 @@ function onLaptopAction(a) {
     case 'feedClick': {
       const hit = city && city.pick(nodes[a.feed.node], a.fx, a.fy);
       if (!hit) { toast('NOBODY THERE'); break }
-      G.tag(a.feed, hit); laptop.flash(a.feed.node, hit.kind === 'v', G.now); break;
+      G.tag(a.feed, hit); laptop.flash(a.feed.node, hit.kind === 'v', G.now, a.fx, a.fy); break;
     }
   }
 }
@@ -275,7 +296,7 @@ renderer.domElement.addEventListener('pointermove', ev => {
   tip.textContent = label; tip.style.display = label ? 'block' : 'none'; tip.style.left = ev.clientX + 16 + 'px'; tip.style.top = ev.clientY + 12 + 'px';
 });
 renderer.domElement.addEventListener('click', ev => {
-  if (!O.LaptopScreen || !G) return; pick(ev);
+  if (!O.LaptopScreen || !G) return; if (endNow) { endNow(); return } if (!G.running) return; pick(ev);
   if (mode === 'laptop') { const h = ray.intersectObject(O.LaptopScreen)[0]; if (h) laptop.click(G, h.uv.x * SW, h.uv.y * SH); else setView('room'); return }
   if (mode === 'file') { setView('room'); return }
   const h = ray.intersectObjects(interact, true)[0], g = h && grpOf(h.object); if (!g) return;
@@ -285,14 +306,17 @@ renderer.domElement.addEventListener('contextmenu', ev => { ev.preventDefault();
 function act(a) { if (!G) return; if (a === 'laptop') setView('laptop'); if (a === 'coffee') sipCoffee(); if (a === 'radio') setRadio(!G.radioArmed); if (a === 'file') setView(mode === 'file' ? 'room' : 'file') }
 addEventListener('keydown', ev => {
   if (!G || !$('briefing').classList.contains('hide') || !$('end').classList.contains('hide')) return;
+  if (endNow) { if (ev.key === ' ' || ev.key === 'Escape' || ev.key === 'Enter') { ev.preventDefault(); endNow() } return }
+  if (!G.running) return;
   const k = ev.key.toLowerCase();
   if (k >= '1' && k <= '6') { laptop.setApp(APPS[+k - 1].key); if (mode !== 'laptop') setView('laptop') }
   else if (k === 'r') act('radio'); else if (k === 'c') act('coffee'); else if (k === 'f') act('file');
   else if (k === ' ' || k === 'l') { ev.preventDefault(); setView(mode === 'laptop' ? 'room' : 'laptop') }
   else if (k === 'escape') { if (G.radioArmed) setRadio(false); else setView('room') }
+  else if (k === 'h') { hintsOn = !hintsOn; try { localStorage.setItem('gt3d-hints', hintsOn ? '1' : '0') } catch (e) {} toast(hintsOn ? 'HINTS ON' : 'HINTS OFF') }
   else if (k === 'p') { G.paused = !G.paused; toast(G.paused ? 'PAUSED' : 'RESUMED') }
 });
-$('back').onclick = () => setView('room');
+$('back').onclick = () => { if (endNow) endNow(); else setView('room') };
 
 /* ---------- briefing ---------- */
 function buildCards() {
@@ -307,7 +331,7 @@ function buildCards() {
 document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { selD = +b.dataset.d; document.querySelectorAll('[data-d]').forEach(x => x.classList.toggle('sel', x === b)); buildCards() });
 function start() {
   if (!O.LaptopScreen) return;
-  $('briefing').classList.add('hide'); $('end').classList.add('hide');
+  $('briefing').classList.add('hide'); $('end').classList.add('hide'); clearTimeout(endT); endNow = null; glitch = 0; $('replay').dataset.run = '';
   G = createGame(selV, selD, hooks); laptop.reset();
   O.Coffee.position.y = O.coffeeY; O.Coffee.visible = true;
   for (const g of interact) { g.position.copy(g.userData.home); g.quaternion.copy(g.userData.homeQ) }
@@ -316,8 +340,21 @@ function start() {
   setView('room'); actx = actx || (window.AudioContext ? new AudioContext() : null);
 }
 $('startBtn').onclick = start; $('retryBtn').onclick = start;
-$('menuBtn').onclick = () => { $('end').classList.add('hide'); $('briefing').classList.remove('hide'); $('tip').style.display = 'none'; buildCards() };
+$('menuBtn').onclick = () => { $('end').classList.add('hide'); G = null; $('replay').dataset.run = ''; $('briefing').classList.remove('hide'); $('tip').style.display = 'none'; buildCards() };
 buildCards();
+
+/* ---------- room markers: what each object does, which key it is, how much is left ---------- */
+const MARKS = [['GRP_Laptop', 'laptop', .3], ['GRP_Mug', 'coffee', .15], ['GRP_Radio', 'radio', .33], ['GRP_CaseFile', 'file', .06]].map(([o, act_, up]) => { const el = document.createElement('div'); el.className = 'mark hide'; el.onclick = () => act(act_); $('stage').appendChild(el); return { o, a: act_, up, el, txt: '' } });
+const mv3 = new THREE.Vector3();
+function drawMarks() {
+  const on = G && G.running && mode === 'room' && tw.t >= 1 && $('briefing').classList.contains('hide');
+  for (const m of MARKS) {
+    m.el.classList.toggle('hide', !on || (m.a === 'coffee' && O.GRP_Mug.userData.busy)); if (!on) continue;
+    const g = O[m.o], home = g.userData.home; mv3.copy(home); mv3.y += m.up; mv3.project(camera); m.el.style.left = Math.max(70, Math.min(stage.clientWidth - 74, (mv3.x + 1) / 2 * stage.clientWidth)) + 'px'; m.el.style.top = (1 - mv3.y) / 2 * stage.clientHeight + 'px';
+    const live = G.feeds.length, txt = { laptop: '<b>SPACE</b>LAPTOP<small>' + (live ? live + ' live feed' + (live > 1 ? 's' : '') : 'cameras, map, tools') + '</small>', coffee: '<b>C</b>COFFEE<small>' + (G.coffee ? '+35 bandwidth · ' + G.coffee + ' left' : 'empty') + '</small>', radio: '<b>R</b>RADIO<small>send a patrol</small>', file: '<b>F</b>CASE FILE<small>who he is</small>' }[m.a];
+    if (txt !== m.txt) { m.el.innerHTML = txt; m.txt = txt } m.el.classList.toggle('go', m.a === 'laptop' || (m.a === 'coffee' && G.energy < 25 && G.coffee > 0));
+  }
+}
 
 /* ---------- loop ---------- */
 function resize() {
@@ -343,21 +380,28 @@ function loop() {
   if (O.LaptopScreen && (mode === 'laptop' || frame % 3 === 0)) {
     if (frame % Q.uiEvery === 0) { laptop.draw(G); laptopTex.needsUpdate = true }
     const rects = G ? laptop.feedRects() : [];
-    if (rects.length && city) city.update(G, t, rects.map(r => nodes[r.node]));
+    const shot = laptop.shot;
+    if (shot && city) { const v = G.v.mv; city.update(G, t, [{ camPos: [v.x, v.y] }]); city.renderShot(renderer, feedRT[0], Math.min(1, shot.u / 5)) }
+    else if (rects.length && city) city.update(G, t, rects.map(r => nodes[r.node]));
     for (let i = 0; i < 4; i++) {
       const r = rects[i], u = screenMat.uniforms['r' + i].value;
       if (!r) { u.set(-1, -1, -1, -1); continue }
       u.set(r.rect[0] / SW, r.rect[1] / SH, (r.rect[0] + r.rect[2]) / SW, (r.rect[1] + r.rect[3]) / SH);
-      if (i === 0 ? frame % Q.mainEvery === 0 : frame % 3 === i - 1) city.render(renderer, nodes[r.node], feedRT[i]);
+      if (!shot && (i === 0 ? frame % Q.mainEvery === 0 : frame % 3 === i - 1)) city.render(renderer, nodes[r.node], feedRT[i]);
     }
-    screenMat.uniforms.time.value = t;
+    const z = laptop.zoom, uz = screenMat.uniforms.rz.value;
+    if (z && !shot && city) { uz.set(z.rect[0] / SW, z.rect[1] / SH, (z.rect[0] + z.rect[2]) / SW, (z.rect[1] + z.rect[3]) / SH); if (frame % (Q.mainEvery + 1) === 0) city.render(renderer, nodes[z.node], zoomRT, z) } else uz.set(-1, -1, -1, -1);
+    glitch = Math.max(0, glitch - dt * 1.5); screenMat.uniforms.time.value = t; screenMat.uniforms.glitch.value = glitch;
   }
   if (O.RadioLCD && frame % 4 === 0) { lcd.draw(G && G.radioArmed, radioMsg.who, radioMsg.msg, t); lcdTex.needsUpdate = true }
   if (O.RadioLED) {
     const live = (G && G.radioArmed) || performance.now() < ledT, k = live ? (G && G.radioArmed ? 1 : .5 + .5 * Math.sin(t * 30)) : 0;
     O.RadioLED.material.emissiveIntensity = k * 12; radioLight.intensity = k * .5; O.RadioLED.getWorldPosition(radioLight.position);
   }
-  screenGlow.intensity = .7 + Math.sin(t * 13) * .05;
+  // the room answers to the game: the laptop throws patrol colours on the desk during a pursuit
+  if (G && G.chase && G.running) { screenGlow.color.setHex(Math.sin(t * 9) > 0 ? 0xff4050 : 0x4070ff); screenGlow.intensity = mode === 'laptop' ? .8 : 1.7 }
+  else { screenGlow.color.setHex(0x55e0ff); screenGlow.intensity = .7 + Math.sin(t * 13) * .05 }
+  drawMarks();
   if (G) $('clock').textContent = fmtTime(G.now);
   composer.render();
   if (perf.on) { perf.calls = renderer.info.render.calls; perf.tris = renderer.info.render.triangles; renderer.info.reset() }
