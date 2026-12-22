@@ -1,6 +1,8 @@
 // CI check: the simulation runs for every suspect without throwing, and the web model is intact.
 import { readFileSync } from 'node:fs';
 import * as S from '../js/sim.js';
+import { TRAINING, createTraining } from '../js/tutorial.js';
+import { advise } from '../js/guide.js';
 
 const hooks = { toast() {}, onRadio() {}, onTag() {}, onEnd() {} };
 let failures = 0;
@@ -21,6 +23,21 @@ for (let v = 0; v < S.VILLAINS.length; v++) {
       console.log(`ok   ${S.VILLAINS[v].id.padEnd(8)} ${S.DIFFS[d].n.padEnd(9)} ${G.result ? (G.result.win ? 'caught' : 'escaped') : 'running'} at ${G.now.toFixed(1)}s`);
     } catch (e) { failures++; console.error(`FAIL ${S.VILLAINS[v].id} ${S.DIFFS[d].n}: ${e.stack}`) }
   }
+}
+// the training case must be finishable every time, by a quick player and by a slow one
+for (const wait of [0.5, 4, 15]) for (let k = 0; k < 10; k++) {
+  const G = S.createGame(TRAINING, 0, hooks), view = { mode: 'room', app: 'map' }, coach = createTraining(G, () => view);
+  let at = 0, unseen = 0;
+  try {
+    const does = [() => { view.mode = 'file' }, () => { view.mode = 'laptop'; view.app = 'cctv' }, () => tag(), () => G.useTool('dispatch', S.nodes[54]), () => G.useTool('cctv', S.nodes[54]), () => tag(), () => G.drinkCoffee(), () => G.useTool('traffic', S.nodes[54])];
+    const tag = () => { const f = G.feeds.find(f => G.feedVisible(f)); if (f) G.tag(f, { kind: 'v' }); else unseen++ };
+    while (G.running && G.now < 900) {
+      G.step(.05); advise(G); if (coach.update()) at = G.now;
+      if (G.now - at > wait) { at = G.now; if (does[coach.index]) does[coach.index](); else tag() }
+    }
+    if (!G.result || !G.result.win) throw new Error('stuck at lesson ' + (coach.index + 1));
+    if (!k) console.log(`ok   training, ${wait}s per lesson: caught at ${G.now.toFixed(1)}s, ${unseen} tries without a view`);
+  } catch (e) { failures++; console.error(`FAIL training (${wait}s): ${e.stack}`) }
 }
 for (const f of ['room.json', 'street.json']) {
   const model = JSON.parse(readFileSync(new URL('../assets/' + f, import.meta.url)));
