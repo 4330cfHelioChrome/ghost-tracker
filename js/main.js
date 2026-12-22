@@ -274,7 +274,7 @@ function onLaptopAction(a) {
     case 'feedClick': {
       const hit = city && city.pick(nodes[a.feed.node], a.fx, a.fy);
       if (!hit) { toast('NOBODY THERE'); break }
-      G.tag(a.feed, hit); laptop.flash(a.feed.node, hit.kind === 'v', G.now, a.fx, a.fy); break;
+      G.tag(a.feed, hit); laptop.flash(a.feed.node, hit.kind === 'v', G.now, a.fx, a.fy, hit.kind); break;
     }
   }
 }
@@ -333,6 +333,10 @@ function buildCards() {
     b.innerHTML = '<div class="t"><span>' + P.tag + '</span><span>' + '★'.repeat(P.stars) + '</span></div><div class="nm" style="color:' + P.color + '">' + P.name + '</div><div class="m">AGE ' + P.age + ' · ' + P.look + '</div><div class="d">' + P.trait + '</div>' + (best ? '<div class="best">BEST CATCH ' + fmtTime(best, true) + (bg ? ' · GRADE ' + bg : '') + '</div>' : '<div class="best" style="color:var(--dim)">PAR ' + fmtTime(P.par * [1, 1.15, 1.3][selD]) + '</div>');
     b.onclick = () => { selV = i; buildCards() }; box.appendChild(b);
   });
+  // last cell: the training case, started with one click and highlighted until it was finished once
+  let done = false; try { done = localStorage.getItem('gt3d-trained') === '1' } catch (e) {}
+  const t = document.createElement('button'); t.id = 'trainBtn'; t.className = 'card train' + (done ? '' : ' first'); t.innerHTML = '<div class="t"><span>TRAINING</span><span>3 MIN</span></div><div class="nm">' + (done ? 'Train again' : 'New here? Start') + '</div><div class="m">Nine short lessons with a colleague playing the suspect.</div><div class="best">CLICK TO BEGIN</div>';
+  t.onclick = () => { inTraining = true; start() }; box.appendChild(t);
 }
 document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { selD = +b.dataset.d; document.querySelectorAll('[data-d]').forEach(x => x.classList.toggle('sel', x === b)); buildCards() });
 let inTraining = false, coach = null;
@@ -347,7 +351,6 @@ function start() {
   setView('room'); actx = actx || (window.AudioContext ? new AudioContext() : null);
 }
 $('startBtn').onclick = () => { inTraining = false; start() }; $('retryBtn').onclick = start;
-$('trainBtn').onclick = () => { inTraining = true; start() };
 $('coachExit').onclick = () => $('menuBtn').onclick();
 // lesson card: what to do now and why. The laptop strip repeats the short version
 let coachStep = -1;
@@ -359,9 +362,8 @@ function drawCoach() {
   $('coachN').textContent = 'TRAINING ' + (coachStep + 1) + '/' + coach.total; $('coachT').textContent = s.title; $('coachDo').textContent = s.short || 'Let the patrols close in on him.'; $('coachWhy').textContent = s.why;
   $('coachBar').style.width = coachStep / coach.total * 100 + '%'; const c = $('coach'); c.classList.remove('new'); void c.offsetWidth; c.classList.add('new');
 }
-function trainHint() { let done = false; try { done = localStorage.getItem('gt3d-trained') === '1' } catch (e) {} $('trainBtn').classList.toggle('first', !done); $('trainBtn').textContent = done ? 'TRAINING' : 'NEW HERE? START TRAINING' }
-$('menuBtn').onclick = () => { $('end').classList.add('hide'); G = null; coach = null; setView('room', true); $('subs').classList.remove('on'); $('replay').dataset.run = ''; $('briefing').classList.remove('hide'); $('tip').style.display = 'none'; buildCards(); trainHint() };
-buildCards(); trainHint();
+$('menuBtn').onclick = () => { $('end').classList.add('hide'); G = null; coach = null; setView('room', true); $('subs').classList.remove('on'); $('replay').dataset.run = ''; $('briefing').classList.remove('hide'); $('tip').style.display = 'none'; buildCards() };
+buildCards();
 
 /* ---------- room markers: what each object does, which key it is, how much is left ---------- */
 const MARKS = [['GRP_Laptop', 'laptop', .3], ['GRP_Mug', 'coffee', .15], ['GRP_Radio', 'radio', .33], ['GRP_CaseFile', 'file', .06]].map(([o, act_, up]) => { const el = document.createElement('div'); el.className = 'mark hide'; el.onclick = () => act(act_); $('stage').appendChild(el); return { o, a: act_, up, el, txt: '' } });
