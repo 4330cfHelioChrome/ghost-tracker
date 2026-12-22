@@ -246,7 +246,7 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
   // the hunt as four steps, with one line of advice for the current one
   function guideBar(G) {
     if (G.now - st.advT > .25 || st.advT > G.now || !st.adv) { st.adv = advise(G); st.advT = G.now }
-    const A = st.adv, y = 51, h = 38, on = !eye.hints || eye.hints(); g.fillStyle = '#0f1316'; g.fillRect(101, y, SW - 101, h); g.fillStyle = UI.line; g.fillRect(101, y + h, SW - 101, 1);
+    const A = st.adv, y = 51, h = 38, on = !eye.hints || eye.hints() || !!G.coach; g.fillStyle = '#0f1316'; g.fillRect(101, y, SW - 101, h); g.fillStyle = UI.line; g.fillRect(101, y + h, SW - 101, 1);
     let x = AX; const col = A.step === 3 ? UI.red : A.step === 2 ? UI.amber : UI.cyan;
     STEPS.forEach(([, label], i) => {
       g.font = '700 16px ' + SANS; const w = g.measureText(label).width + 48, cur = i === A.step, done = i < A.step, m = y + h / 2;
@@ -331,6 +331,10 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
     g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(x, y + h - fs - 12, w, fs + 12);
     g.textAlign = 'left'; g.fillStyle = 'rgba(227,230,232,.9)'; g.font = `${fs - 2}px ${MONO}`; g.fillText('23:4' + (Math.floor(G.now / 60) % 10) + ':' + String(Math.floor(G.now) % 60).padStart(2, '0') + '  ·  ' + Math.ceil(f.until - G.now) + 's LEFT', x + 10, y + h - 9);
     g.fillStyle = UI.cyan; g.fillRect(x, y + h - 3, w * Math.max(0, Math.min(1, (f.until - G.now) / FEED_TIME)), 3);
+    if (G.coach && G.coach.point) {   // training: point him out if the player has not found him yet
+      const q = eye.track && eye.track(f.node);
+      if (q) { const cx = x + q.x * w, cy = y + q.y * h, r = Math.max(26, q.h * h * .9) + 4 * Math.sin(clockS() * 5); g.strokeStyle = UI.amber; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke(); if (big) { g.font = '700 18px ' + SANS; g.textAlign = 'center'; const lw = g.measureText('CLICK HIM').width + 16; g.fillStyle = UI.amber; g.fillRect(cx - lw / 2, cy - r - 32, lw, 25); g.fillStyle = '#0c0e11'; g.fillText('CLICK HIM', cx, cy - r - 13) } }
+    }
     if (st.lock && st.lock.node === f.node && G.now - st.lock.t < 4.5) {   // locked on: brackets snap to him and ride along
       const u = G.now - st.lock.t, q = eye.track && eye.track(f.node);
       if (q) {
