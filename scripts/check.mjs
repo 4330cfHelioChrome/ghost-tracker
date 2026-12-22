@@ -24,6 +24,15 @@ for (let v = 0; v < S.VILLAINS.length; v++) {
     } catch (e) { failures++; console.error(`FAIL ${S.VILLAINS[v].id} ${S.DIFFS[d].n}: ${e.stack}`) }
   }
 }
+// body doubles: a wrong pick unmasks one, he comes back later, and none of them can be arrested as the suspect
+{
+  const G = S.createGame(S.VILLAINS.findIndex(v => v.doubles), 0, hooks), bad = m => { failures++; console.error('FAIL doubles: ' + m) };
+  G.police.forEach(p => { p.stun = 1e9 }); G.feeds[0].until = 1e9; const f = G.feeds[0], e0 = G.energy;
+  if (G.doubles.length !== 3) bad('expected three'); G.tag(f, { kind: 'd', i: 1 });
+  if (!G.doubles[1].exposed || G.stats.miss !== 1 || G.lastKnown || G.energy >= e0) bad('a wrong pick must unmask him, cost bandwidth and give no fix');
+  let back = false; for (let i = 0; i < 20 * 300 && G.running; i++) { G.step(.05); back = back || !G.doubles[1].exposed; if (G.doubles.some(d => !Number.isFinite(d.mv.x))) { bad('lost position'); break } }
+  if (!back) bad('never came back'); if (!G.running) bad('ended without a patrol'); else console.log('ok   doubles unmasked and replaced');
+}
 // the training case must be finishable every time, by a quick player and by a slow one
 for (const wait of [0.5, 4, 15]) for (let k = 0; k < 10; k++) {
   const G = S.createGame(TRAINING, 0, hooks), view = { mode: 'room', app: 'map' }, coach = createTraining(G, () => view);
