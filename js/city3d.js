@@ -309,13 +309,18 @@ function makeKit(root) {
       if (!o.isMesh) return;
       const g = o.geometry.clone().applyMatrix4(inv.clone().multiply(o.matrixWorld));
       for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
-      const g2 = g.index ? g.toNonIndexed() : g, key = o.material.name;
-      if (!by.has(key)) by.set(key, { src: o.material, geos: [] }); by.get(key).geos.push(g2);
+      const g2 = g.index ? g.toNonIndexed() : g, mt = o.material;
+      // plain matte parts share one vertex-coloured mesh: fewer draw calls per prop
+      const matte = !/_Tint$|^Sig/.test(mt.name) && mt.roughness >= .5 && mt.metalness <= .3 && !(mt.emissive.r + mt.emissive.g + mt.emissive.b), key = matte ? 'Matte' : mt.name;
+      if (matte) { const n = g2.attributes.position.count, c = new Float32Array(n * 3); for (let i = 0; i < n; i++) mt.color.toArray(c, i * 3); g2.setAttribute('color', new THREE.BufferAttribute(c, 3)) }
+      if (!by.has(key)) by.set(key, { src: matte ? MATTE : mt, geos: [] }); by.get(key).geos.push(g2);
     });
     return [...by.entries()].map(([key, v]) => ({ name: key, geo: mergeGeometries(v.geos), mat: fixMat(v.src) }));
   })());
 }
+const MATTE = new THREE.MeshStandardMaterial({ name: 'Matte', roughness: .8, vertexColors: true });
 function fixMat(src) {
+  if (src === MATTE) return MATTE.clone();
   if (/^Sig/.test(src.name)) return new THREE.MeshBasicMaterial({ color: 0xffffff, name: src.name });   // signal lenses: colour set per instance
   const m = new THREE.MeshStandardMaterial({ name: src.name, color: src.color, roughness: src.roughness, metalness: src.metalness, emissive: src.emissive, emissiveIntensity: src.emissiveIntensity });
   if (/_Tint$/.test(src.name)) m.color.set(0xffffff);
@@ -772,7 +777,7 @@ export function createCity(kitRoot) {
       for (let d = ra + 3; d < L - rb - 5; d += 6.2) if (R() < .32) {
         const side = R() < .5 ? 1 : -1, t = at(s, side, w / 2 + 1.35, d), flip = R() < .5 ? 0 : Math.PI, m = place(t.x, 0, t.z, Math.atan2(s.dx, s.dz) + flip);
         if (R() < .12) { parked.scoot.add(m); continue }
-        const kind = R() < .3 ? 'suv' : 'sedan'; parkedCars.push({ kind, m: m.clone(), x: m.elements[12], z: m.elements[14], c: new THREE.Color(pick(CAR_COL)) });
+        const kr = R(), kind = kr < .16 ? 'suv' : kr < .28 ? 'van' : kr < .42 ? 'compact' : kr < .52 ? 'truck' : 'sedan'; parkedCars.push({ kind, m: m.clone(), x: m.elements[12], z: m.elements[14], c: new THREE.Color(pick(CAR_COL)) });
       }
       if (R() < .22) { const t = at(s, 1, w / 2 + 1.6, ra + 3 + R() * (len - 6)); if (clear(t.x, t.z, 5)) { tentI.add(place(t.x, 0, t.z, t.yaw)); tentGlow.push([t.x, t.z]) } }
       if (R() < .4) { const t = at(s, -1, w / 2 + 3.3, ra + R() * len); const id = vendI.add(place(t.x, 0, t.z, t.yaw)); vendI.tint(id, 'VendBody_Tint', col.set(pick([0xc8202a, 0x1f5fd0, 0xe8e8e8]))) }
@@ -861,48 +866,69 @@ export function createCity(kitRoot) {
   let NEAR_CAR = 75, NEAR_PED = 60, smallDist = SMALL_DIST;
   const setDetail = k => { NEAR_CAR = 75 * k; NEAR_PED = 60 * k; smallDist = SMALL_DIST * k };   // quality levels pull the switch distance in
   const two = (name, hi, lo) => ({ hi: new Inst(scene, kit(name), hi, true), lo: new Inst(scene, kit(name + '_Lo'), lo, true) });
-  const cars = { sedan: two('Car_Sedan', 60, 260), suv: two('Car_SUV', 40, 160), taxi: two('Car_Taxi', 20, 40), bus: { hi: new Inst(scene, kit('Bus'), 20, true) } };
+  const cars = { sedan: two('Car_Sedan', 60, 260), suv: two('Car_SUV', 40, 160), taxi: two('Car_Taxi', 20, 40), van: two('Car_Van', 24, 90), truck: two('Car_Truck', 24, 90), compact: two('Car_Compact', 24, 90), moto: { hi: new Inst(scene, kit('Moto'), 30, true) }, bus: { hi: new Inst(scene, kit('Bus'), 20, true) } };
+  // wheels are separate so they can roll: [half track, axle positions, radius, width]
+  const WHEEL = { sedan: [.805, [1.42, -1.42], .335, .22], suv: [.84, [1.45, -1.45], .385, .25], van: [.85, [1.62, -1.6], .35, .23], truck: [.79, [1.72, -1.5], .33, .22], compact: [.705, [1.17, -1.2], .29, .18], bus: [1.12, [3.5, -3.2], .5, .3] }; WHEEL.taxi = WHEEL.sedan;
+  const wheelI = new Inst(scene, kit('Wheel'), 900, true), wm = new THREE.Matrix4(), wq = new THREE.Quaternion(), we = new THREE.Euler(), wp = new THREE.Vector3(), ws = new THREE.Vector3();
+  const addWheels = (kind, m, dist) => { const [x, zs, rad, w] = WHEEL[kind], k = rad / .335; for (const z of zs) for (const sd of [1, -1]) { we.set(sd * dist / rad, sd > 0 ? 0 : Math.PI, 0, 'YXZ'); wm.compose(wp.set(sd * x, rad, z), wq.setFromEuler(we), ws.set(w / .22, k, k)).premultiply(m); wheelI.add(wm) } };
+  const ownWheels = g => { const [x, zs, rad] = WHEEL.sedan; g.userData.wheels = zs.flatMap(z => [1, -1].map(sd => { const w = clone(kit('Wheel')); w.rotation.order = 'YXZ'; w.position.set(sd * x, rad, z); w.rotation.y = sd > 0 ? 0 : Math.PI; w.userData.sd = sd; g.add(w); return w })); g.userData.roll = 0 };
+  const rollWheels = (g, x, z) => { const u = g.userData, d = u.lx == null ? 0 : Math.hypot(x - u.lx, z - u.lz); u.lx = x; u.lz = z; if (d < 20) u.roll += d / .335; for (const w of u.wheels) w.rotation.x = w.userData.sd * u.roll };
   const beamM = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTex('rgba(255,250,235,.32)', 'rgba(255,240,210,.08)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), MAXC + 10);
   const tailM = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTex('rgba(255,40,50,.6)', 'rgba(255,20,30,.15)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), MAXC + 10);
   for (const m of [beamM, tailM]) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m) }
-  const body = (sfx, max) => ({ torso: new Inst(scene, kit('Person_Torso' + sfx), max, true), head: new Inst(scene, kit('Person_Head' + sfx), max, true), leg: new Inst(scene, kit('Person_Leg' + sfx), max * 2, true), arm: new Inst(scene, kit('Person_Arm' + sfx), max * 2, true) });
-  const ppl = { hi: body('', 130), lo: body('_Lo', MAXP) }, extra = { bag: new Inst(scene, kit('Person_Bag'), MAXP, true), umb: new Inst(scene, kit('Umbrella'), MAXP, true) };
-  const pools2 = [...Object.values(cars).flatMap(c => Object.values(c)), ...Object.values(ppl.hi), ...Object.values(ppl.lo), ...Object.values(extra)];
-  const looks = [];
-  for (let i = 0; i < 600; i++) { const r = seeded(i * 31 + 5); looks.push({ skin: SKIN[Math.floor(r() * SKIN.length)], hair: HAIR[Math.floor(r() * HAIR.length)], pants: PANTS[Math.floor(r() * PANTS.length)], scale: .9 + r() * .12, phase: r() * 6.28, bag: r() < .3, umb: r() < .3 ? UMB[Math.floor(r() * UMB.length)] : 0, car: r(), carCol: CAR_COL[Math.floor(r() * CAR_COL.length)], lat: r() }) }
+  const PI = (name, max) => new Inst(scene, kit(name), max, true), NP = 130;
+  const ppl = { hi: { torso: PI('Person_Torso', NP), puffer: PI('Ped_Puffer', NP), suit: PI('Ped_Suit', NP), head: PI('Person_Head', NP), leg: PI('Person_Thigh', NP * 2), shin: PI('Person_Shin', NP * 2), arm: PI('Person_UpperArm', NP * 2), fore: PI('Person_Forearm', NP * 2) },
+    lo: { torso: PI('Person_Torso_Lo', MAXP), head: PI('Person_Head_Lo', MAXP), leg: PI('Person_Leg_Lo', MAXP * 2), arm: PI('Person_Arm_Lo', MAXP * 2) } };
+  const extra = { bag: PI('Person_Bag', NP), umb: PI('Umbrella', MAXP), coat: PI('Ped_Coat', NP), skirt: PI('Ped_Skirt', NP), hair: PI('Ped_LongHair', NP), cap: PI('Ped_Cap', NP), beanie: PI('Ped_Beanie', NP), mask: PI('Ped_Mask', NP), tote: PI('Ped_Tote', NP), phone: PI('Ped_Phone', NP) };
+  const pools2 = [...Object.values(cars).flatMap(c => Object.values(c)), wheelI, ...Object.values(ppl.hi), ...Object.values(ppl.lo), ...Object.values(extra)];
+  // one step cycle: hips swing, the knee folds while its leg comes forward, elbows pump against the legs
+  const HIP = .92, KNEE = -.45, ELBOW = -.28, SHO = .2, gaitOut = { hip: [0, 0], knee: [0, 0], arm: [0, 0], elbow: [0, 0], drop: 0 };
+  function gait(ph, A, run) {
+    const o = gaitOut;
+    for (const k of [0, 1]) { const a = ph + k * Math.PI; o.hip[k] = -A * Math.sin(a) - A * .12; o.knee[k] = A * .22 + (run ? 1.7 : 1.35) * A * Math.max(0, Math.cos(a)); o.arm[k] = A * (run ? .95 : .7) * Math.sin(a); o.elbow[k] = run ? -1.35 : -.18 - A * .35 * (1 - Math.sin(a)) }
+    // the body rides on whichever foot is lower
+    let low = 9; for (const k of [0, 1]) low = Math.min(low, HIP - (.45 * Math.cos(o.hip[k]) + .47 * Math.cos(o.hip[k] + o.knee[k]))); o.drop = A ? low : 0; return o;
+  }
+  const stepRate = (spd, A, cap) => Math.min(cap, Math.PI * spd / (1.84 * Math.sin(A)));
+  const looks = [], pickR = (r, a) => a[Math.floor(r() * a.length)];
+  for (let i = 0; i < 600; i++) { const r = seeded(i * 31 + 5); looks.push({ skin: SKIN[Math.floor(r() * SKIN.length)], hair: HAIR[Math.floor(r() * HAIR.length)], pants: PANTS[Math.floor(r() * PANTS.length)], scale: .9 + r() * .12, phase: r() * 6.28, bag: r() < .3, umb: r() < .3 ? UMB[Math.floor(r() * UMB.length)] : 0, car: r(), carCol: CAR_COL[Math.floor(r() * CAR_COL.length)], lat: r(), ...((f, o) => ({ fem: f, scale: f ? .87 + r() * .08 : .93 + r() * .09, build: .93 + r() * .15, top: o < .42 ? 'torso' : o < .74 || f ? 'puffer' : 'suit', long: f && r() < .75, coat: o < .42 && r() < .45, skirt: f && r() < .4, hat: r() < .13 ? 'cap' : r() < .14 ? 'beanie' : '', hatCol: pickR(r, [0x16181c, 0x2a3140, 0x5a5348, 0x6b6f76, 0x3c2f2a]), mask: r() < .14, tote: f && r() < .4, toteCol: pickR(r, [0x8a7458, 0x24262b, 0xb9b0a0, 0x4d3a30]), phone: r() < .55, texting: r() < .1 }))(r() < .48, r()) }) }
 
   // suspect (own meshes so the outfit colour can change) and police cars
   const suspect = new THREE.Group(), sp = { shirt: new THREE.Color(), pants: 0x1c2330 };
   const part = (name, x, y) => { const g = clone(kit(name)); g.position.set(x, y, 0); return g };
-  const sTorso = part('Person_Torso', 0, .92), sHead = part('Person_Head', 0, 1.52), sLegs = [part('Person_Leg', -.09, .92), part('Person_Leg', .09, .92)], sArms = [part('Person_Arm', -.21, 1.46), part('Person_Arm', .21, 1.46)];
+  const sTorso = part('Person_Torso', 0, .92), sHead = part('Person_Head', 0, 1.52);
+  // jointed limbs: the shin hangs from the thigh, the forearm from the upper arm (.low)
+  const limbs = tint => { const two = (up, lo, x, y, d) => [-x, x].map(v => { const g = clone(kit(up), tint), l = clone(kit(lo), tint); g.position.set(v, y, 0); l.position.y = d; g.add(l); g.low = l; return g }); return { legs: two('Person_Thigh', 'Person_Shin', .09, HIP, KNEE), arms: two('Person_UpperArm', 'Person_Forearm', SHO, 1.46, ELBOW) } };
+  const pose = (L, o) => { for (const k of [0, 1]) { L.legs[k].rotation.set(o ? o.hip[k] : 0, 0, 0); L.legs[k].low.rotation.x = o ? o.knee[k] : 0; L.arms[k].rotation.set(o ? o.arm[k] : 0, 0, 0); L.arms[k].low.rotation.x = o ? o.elbow[k] : -.12 } };
+  const sLimb = limbs(), sLegs = sLimb.legs, sArms = sLimb.arms;
   const sPerson = new THREE.Group(); sPerson.add(sTorso, sHead, ...sLegs, ...sArms);
   const sMats = []; sPerson.traverse(m => { if (m.isMesh) { if (m.name === 'Shirt_Tint') sMats.push(m.material); if (m.name === 'Pants_Tint') m.material.color.set(0x1c2330); if (m.name === 'Skin_Tint') m.material.color.set(0xd9b08c); if (m.name === 'Hair_Tint') m.material.color.set(0x141210) } });
   // each suspect dresses differently, so the silhouette gives him away as much as the colour
   const WEAR = { woojin: [['Wear_Hood', 0]], minjun: [['Wear_Vest', 0], ['Wear_Helmet', 1]], jian: [['Wear_CoatSkirt', 0], ['Wear_LongHair', 1]], doyun: [['Wear_CoatSkirt', 0]], choi: [['Wear_BucketHat', 1], ['Person_Bag', 0]], taesik: [], changsu: [['Wear_Straps', 0], ['Wear_HardHat', 1]] };
   const wear = Object.fromEntries(Object.entries(WEAR).map(([id, list]) => [id, list.map(([k, head]) => { const g = part(k, 0, head ? 1.52 : .92); g.visible = false; g.traverse(m => { if (m.isMesh && m.name === 'Shirt_Tint') sMats.push(m.material) }); sPerson.add(g); return g })]));
-  const redCase = part('Wear_Case', .3, 0); redCase.visible = false; sPerson.add(redCase);
+  const redCase = part('Wear_Case', .25, 0); redCase.visible = false; sPerson.add(redCase);
   sPerson.scale.setScalar(.96);
   // his doubles: the same outfit without the red case. A double who was caught turns grey
   const doubles = [0, 1, 2].map(() => {
     const g = new THREE.Group(), dress = { Shirt_Tint: 0xffffff, Pants_Tint: 0x1c2330, Skin_Tint: 0xd9b08c, Hair_Tint: 0x141210 }, P = (k, x, y) => { const o = clone(kit(k), dress); o.position.set(x, y, 0); g.add(o); return o };
-    P('Person_Torso', 0, .92); P('Person_Head', 0, 1.52); const skirt = P('Wear_CoatSkirt', 0, .92), legs = [P('Person_Leg', -.09, .92), P('Person_Leg', .09, .92)], arms = [P('Person_Arm', -.21, 1.46), P('Person_Arm', .21, 1.46)], shirts = [];
-    g.traverse(m => { if (m.isMesh && m.name === 'Shirt_Tint') shirts.push(m.material) }); g.scale.setScalar(.96); g.visible = false; scene.add(g); return { g, skirt, legs, arms, shirts, pos: null };
+    P('Person_Torso', 0, .92); P('Person_Head', 0, 1.52); const skirt = P('Wear_CoatSkirt', 0, .92), limb2 = limbs(dress), shirts = []; g.add(...limb2.legs, ...limb2.arms);
+    g.traverse(m => { if (m.isMesh && m.name === 'Shirt_Tint') shirts.push(m.material) }); g.scale.setScalar(.96); g.visible = false; scene.add(g); return { g, skirt, limb2, shirts, pos: null };
   });
-  const scooter = clone(kit('Scooter')), sCar = clone(kit('Car_Sedan'));
+  const scooter = clone(kit('Scooter')), sCar = clone(kit('Car_Sedan')); ownWheels(sCar);
   sCar.traverse(m => { if (m.isMesh && m.name === 'Paint_Tint') sMats.push(m.material) });
   const ring = new THREE.Mesh(new THREE.TorusGeometry(.7, .06, 6, 16).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff2bd6 })); ring.position.y = 2.4;
   // scan marker: a light column over the ring, visible above traffic
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(.55, .7, 9, 20, 1, true).translate(0, 4.5, 0), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, vertexShader: 'varying float h; void main(){ h = position.y / 9.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'varying float h; void main(){ gl_FragColor = vec4(vec3(.5, .1, .42) * (1. - h) * (1. - h), 1.); }' }));
   suspect.add(sPerson, scooter, sCar, ring, beam); scene.add(suspect);
-  const cops = [0, 1, 2].map(() => { const g = clone(kit('Car_Police')); g.userData = { red: g.getObjectByName('PoliceRed'), blue: g.getObjectByName('PoliceBlue'), yaw: 0 }; scene.add(g); return g });
+  const cops = [0, 1, 2].map(() => { const g = clone(kit('Car_Police')); g.userData = { red: g.getObjectByName('PoliceRed'), blue: g.getObjectByName('PoliceBlue'), yaw: 0 }; ownWheels(g); scene.add(g); return g });
   const copGlow = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: gTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), 3); copGlow.frustumCulled = false; scene.add(copGlow);
 
   // two officers for the arrest shot
   const officers = [0, 1].map(() => {
     const g = new THREE.Group(), dress = { Shirt_Tint: 0x2c4468, Pants_Tint: 0x10151f, Skin_Tint: 0xd9b08c, Hair_Tint: 0x141210 }, P = (k, x, y) => { const o = clone(kit(k), dress); o.position.set(x, y, 0); g.add(o); return o };
     P('Person_Torso', 0, .92); P('Person_Head', 0, 1.52); P('Wear_PoliceCap', 0, 1.52); P('Wear_PoliceVest', 0, .92);
-    const legs = [P('Person_Leg', -.1, .92), P('Person_Leg', .1, .92)], arms = [P('Person_Arm', -.21, 1.46), P('Person_Arm', .21, 1.46)];
-    legs[0].rotation.x = .22; legs[1].rotation.x = -.2; arms[0].rotation.set(-1.45, 0, .22); arms[1].rotation.set(-1.45, 0, -.22); g.visible = false; scene.add(g); return g;
+    const { legs, arms } = limbs(dress); g.add(...legs, ...arms);
+    legs[0].rotation.x = .22; legs[1].rotation.x = -.26; legs[1].low.rotation.x = .2; arms[0].rotation.set(-1.45, 0, .22); arms[1].rotation.set(-1.45, 0, -.22); g.visible = false; scene.add(g); return g;
   });
   // the operator's tools as real objects: net drones, spike strips, station shutters
   const drones = [0, 1, 2, 3, 4, 5].map(k => { const g = clone(kit('Drone')); g.scale.setScalar(2.2); g.visible = false; scene.add(g);
@@ -922,6 +948,11 @@ export function createCity(kitRoot) {
     vertexShader: 'attribute float aEnd; uniform float uT; varying float vA; void main(){ vec3 p = position; p.y = mod(p.y - uT * 18.0, 40.0) - aEnd * .9; p.x -= aEnd * .12; vA = 1.0 - aEnd * .6; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }',
     fragmentShader: 'varying float vA; void main(){ gl_FragColor = vec4(.7, .78, .9, .16 * vA); }' });
   const rain = new THREE.LineSegments(rg, rainMat); rain.frustumCulled = false; scene.add(rain);
+
+  // light on the ground is drawn after the ground but before anything that moves, so it never washes over shoes and tyres
+  for (const m of [poolM, spillM, beamM, tailM, copGlow]) { m.material.transparent = false; m.renderOrder = 1 }
+  for (const I of pools2) for (const m of I.meshes) m.renderOrder = 2;
+  for (const g of [suspect, ...doubles.map(d => d.g), ...cops, ...officers]) g.traverse(m => { if (m.isMesh) m.renderOrder = 2 });
 
   /* ---- per-frame sync from the simulation ---- */
   const m4 = new THREE.Matrix4(), base = new THREE.Matrix4(), tmp = new THREE.Matrix4(), q = new THREE.Quaternion(), v3 = new THREE.Vector3(), sv = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
@@ -945,6 +976,7 @@ export function createCity(kitRoot) {
     return { x: A.x + (Bn.x - A.x) * t, z: A.y + (Bn.y - A.y) * t, dx, dz, rx: -dz, rz: dx, yaw: Math.atan2(dx, dz) };
   }
   const limb = (I, swing, x, y) => { tmp.makeTranslation(x, y, 0); m4.copy(base).multiply(tmp); tmp.makeRotationX(swing); m4.multiply(tmp); return I.add(m4) };
+  const joint = (I, up, x, y, d, bend) => { tmp.makeRotationX(up).setPosition(x, y, 0); m4.copy(base).multiply(tmp); tmp.makeRotationX(bend).setPosition(0, d, 0); m4.multiply(tmp); return I.add(m4) };   // lower half of a limb
   const glowAt = (M, k, x, z, yaw, sx, sz, fwd) => { O3.position.set(x + Math.sin(yaw) * fwd, .07, z + Math.cos(yaw) * fwd); O3.rotation.set(0, yaw, 0); O3.scale.set(sx, 1, sz); O3.updateMatrix(); M.setMatrixAt(k, O3.matrix) };
   // which way do the lights show: green for one axis, red for the other, all red inside a TRAFFIC CTRL zone
   const sigCols = { r: [new THREE.Color(1.6, .12, .1), new THREE.Color(.09, .02, .02)], a: [new THREE.Color(1.6, .9, .1), new THREE.Color(.08, .05, .01)], g: [new THREE.Color(.15, 1.6, .9), new THREE.Color(.02, .07, .05)] };
@@ -954,7 +986,7 @@ export function createCity(kitRoot) {
     const eyes = (active || []).map(n => n.camPos || [n.x, n.y]), seen = (x, z, r) => !eyes.length || eyes.some(e => (e[0] - x) * (e[0] - x) + (e[1] - z) * (e[1] - z) < r * r);
     for (const I of pools2) I.n = 0;
     const near = (x, z) => { let b = eyes.length ? 1e9 : 0; for (const e of eyes) b = Math.min(b, (e[0] - x) * (e[0] - x) + (e[1] - z) * (e[1] - z)); return b }, stage3 = G.result && G.result.win ? suspect.position : null, onStage = (x, z) => stage3 && Math.hypot(x - stage3.x, z - stage3.z) < 13;
-    const drawCar = (kind, m, x, z, c) => { const set = cars[kind]; let I = set.lo && near(x, z) > NEAR_CAR * NEAR_CAR ? set.lo : set.hi, id = I.add(m); if (id < 0 && set.lo && I === set.hi) { I = set.lo; id = I.add(m) } I.tint(id, 'Paint_Tint', c); return id };
+    const drawCar = (kind, m, x, z, c, dist) => { const set = cars[kind]; let I = set.lo && near(x, z) > NEAR_CAR * NEAR_CAR ? set.lo : set.hi, id = I.add(m); if (id < 0 && set.lo && I === set.hi) { I = set.lo; id = I.add(m) } I.tint(id, 'Paint_Tint', c); if (id >= 0 && I === set.hi && WHEEL[kind]) addWheels(kind, m, dist || 0); return id };
     for (const p of parkedCars) if (seen(p.x, p.z, 420) && !onStage(p.x, p.z)) drawCar(p.kind, p.m, p.x, p.z, p.c);
     const dt = lastT == null ? 0 : Math.min(.25, Math.max(0, time - lastT)); lastT = time;
     let bn = 0;
@@ -963,26 +995,43 @@ export function createCity(kitRoot) {
       if (n.car) {
         const lane = n.e.type === 'hwy' ? (n.side > 0 ? 5.2 : 1.9) : 2.5, S = glide(i, f.x + f.rx * lane, f.z + f.rz * lane, f.yaw, n.spd * 1.4 + 6, dt), x = S.x, z = S.z, yaw = S.yaw;
         if (!seen(x, z, 420) || onStage(x, z)) continue;
-        const kind = L.car < .07 ? 'bus' : L.car < .2 ? 'taxi' : L.car < .45 ? 'suv' : 'sedan';
-        q.setFromAxisAngle(Y, yaw); base.compose(v3.set(x, .03, z), q, sv.set(1, 1, 1));
-        if (drawCar(kind, base, x, z, col.set(kind === 'bus' ? (L.lat < .5 ? 0x2f6fd8 : 0x3aa655) : kind === 'taxi' ? (L.lat < .6 ? 0xf08a24 : 0xd8dce0) : L.carCol)) < 0) continue;
-        const len = kind === 'bus' ? 5.6 : 2.3;
-        if (bn < MAXC + 10) { glowAt(beamM, bn, x, z, yaw, 3.4, 9, len + 4.6); glowAt(tailM, bn, x, z, yaw, 2.6, 2.2, -len - .8); bn++ }
-        carPos.push({ x, z, y: .9 });
+        const kind = L.car < .06 ? 'bus' : L.car < .18 ? 'taxi' : L.car < .27 && n.e.type !== 'hwy' ? 'moto' : L.car < .38 ? 'truck' : L.car < .47 ? 'van' : L.car < .59 ? 'compact' : L.car < .76 ? 'suv' : 'sedan', kerb = kind === 'moto' ? 1.3 : 0;
+        q.setFromAxisAngle(Y, yaw); base.compose(v3.set(x + f.rx * kerb, .03, z + f.rz * kerb), q, sv.set(1, 1, 1));
+        if (drawCar(kind, base, x, z, col.set(kind === 'bus' ? (L.lat < .5 ? 0x2f6fd8 : 0x3aa655) : kind === 'taxi' ? (L.lat < .6 ? 0xf08a24 : 0xd8dce0) : kind === 'truck' ? (L.lat < .55 ? 0xe4e6e8 : 0x27406e) : kind === 'moto' ? (L.lat < .5 ? 0x2c8f86 : 0x23262c) : kind === 'compact' && L.lat < .5 ? 0x8fb0ac : L.carCol), n.t * n.e.len) < 0) continue;
+        if (kind === 'moto') { cars.moto.hi.tint(cars.moto.hi.n - 1, 'Shirt_Tint', col.set(L.lat < .5 ? 0x2b7f78 : 0x33373f)); cars.moto.hi.tint(cars.moto.hi.n - 1, 'Pants_Tint', col.set(L.pants)) }
+        const len = { bus: 5.6, truck: 2.5, van: 2.5, compact: 1.8, moto: .8 }[kind] || 2.3, gx = x + f.rx * kerb, gz = z + f.rz * kerb, thin = kind === 'moto' ? .5 : 1;
+        if (bn < MAXC + 10) { glowAt(beamM, bn, gx, gz, yaw, 3.4 * thin, 9, len + 4.6); glowAt(tailM, bn, gx, gz, yaw, 2.6 * thin, 2.2 * thin, -len - .8); bn++ }
+        carPos.push({ x: gx, z: gz, y: .9, kind });
       } else {
         if (pedPos.length >= MAXP) continue;
         const off = n.e.type === 'alley' ? n.side * .3 : (n.side > 0 ? 1 : -1) * (ROAD_W[n.e.type] / 2 + 2.6 + Math.abs(n.side) / 4.5 * 2.6);
         const S = glide(i, f.x + f.rx * off, f.z + f.rz * off, f.yaw, n.spd * 1.8 + 2, dt), x = S.x, z = S.z;
         if (!seen(x, z, 260) || onStage(x, z)) continue;
-        const B = ppl.hi.torso.n < 130 && near(x, z) < NEAR_PED * NEAR_PED ? ppl.hi : ppl.lo;
-        const walking = G.now >= n.wait, sw = walking ? Math.sin(time * 5.2 * (n.spd / 4) + L.phase) * .5 : 0, s = L.scale;
-        q.setFromAxisAngle(Y, S.yaw); base.compose(v3.set(x, n.e.type === 'alley' ? .03 : .16, z), q, sv.setScalar(s));
-        tmp.makeTranslation(0, .92 + Math.abs(sw) * .03, 0); m4.copy(base).multiply(tmp); const ti = B.torso.add(m4);
-        B.torso.tint(ti, 'Shirt_Tint', col.set(n.col).multiplyScalar(1.15)); B.torso.tint(ti, 'Pants_Tint', col.set(L.pants));
-        tmp.makeTranslation(0, 1.52, 0); m4.copy(base).multiply(tmp); const hi = B.head.add(m4); B.head.tint(hi, 'Skin_Tint', col.set(L.skin)); B.head.tint(hi, 'Hair_Tint', col.set(L.hair));
-        for (const [sg, xo] of [[1, -.09], [-1, .09]]) { const li = limb(B.leg, sw * sg, xo, .92); B.leg.tint(li, 'Pants_Tint', col.set(L.pants)) }
-        for (const [sg, xo] of [[-1, -.21], [1, .21]]) { const ai = limb(B.arm, L.umb && sg > 0 ? -1.1 : sw * sg * .8, xo, 1.46); B.arm.tint(ai, 'Shirt_Tint', col.set(n.col).multiplyScalar(1.15)); B.arm.tint(ai, 'Skin_Tint', col.set(L.skin)) }
-        if (L.bag) { tmp.makeTranslation(0, .92, 0); m4.copy(base).multiply(tmp); extra.bag.add(m4) }
+        const hi = ppl.hi.head.n < NP && near(x, z) < NEAR_PED * NEAR_PED, B = hi ? ppl.hi : ppl.lo, s = L.scale, walking = G.now >= n.wait;
+        const run = n.spd > 5.2, A = walking ? .34 + n.spd * .06 : 0, g = gait(time * stepRate(n.spd, A || 1, run ? 11 : 8.5) + L.phase, A, run), text = hi && !L.umb && (walking ? L.texting : L.phone);
+        q.setFromAxisAngle(Y, S.yaw); base.compose(v3.set(x, (n.e.type === 'alley' ? .03 : .16) - g.drop * s, z), q, sv.set(s * L.build, s, s * L.build));
+        const at = (I, y, rx) => { tmp.makeRotationX(rx || 0).setPosition(0, y, 0); return I.add(m4.copy(base).multiply(tmp)) }, shirt = c => col.set(c).multiplyScalar(1.15), lean = run ? .12 : walking ? .035 : 0;
+        const T = hi ? B[L.top] : B.torso, ti = at(T, HIP, lean); T.tint(ti, 'Shirt_Tint', shirt(n.col)); T.tint(ti, 'Pants_Tint', col.set(L.pants));
+        const nod = text ? .38 : 0, hy = 1.52, hd = at(B.head, hy, nod); B.head.tint(hd, 'Skin_Tint', col.set(L.skin)); B.head.tint(hd, 'Hair_Tint', col.set(L.hair));
+        const legCol = L.skirt && !L.coat ? 0x17181c : L.pants;
+        for (const k of [0, 1]) {
+          const sg = k ? 1 : -1; let ua = g.arm[k], el = g.elbow[k];
+          if (k && L.umb) { ua = -.45; el = -1.55 } else if (k && text) { ua = -.5; el = -1.6 } else if (!walking) { ua = .04; el = -.16 }
+          const li = limb(B.leg, g.hip[k], sg * .09, HIP); B.leg.tint(li, 'Pants_Tint', col.set(legCol));
+          const ai = limb(B.arm, hi ? ua : ua + el * .5, sg * SHO, 1.46); B.arm.tint(ai, 'Shirt_Tint', shirt(n.col)); B.arm.tint(ai, 'Skin_Tint', col.set(L.skin));
+          if (hi) {
+            const si = joint(B.shin, g.hip[k], sg * .09, HIP, KNEE, g.knee[k]); B.shin.tint(si, 'Pants_Tint', col.set(legCol));
+            const fi = joint(B.fore, ua, sg * SHO, 1.46, ELBOW, el); B.fore.tint(fi, 'Shirt_Tint', shirt(n.col)); B.fore.tint(fi, 'Skin_Tint', col.set(L.skin));
+            if (k && text) extra.phone.add(m4);
+          }
+        }
+        if (hi) {
+          if (L.bag && !L.tote) at(extra.bag, HIP, lean); if (L.tote) { const e = at(extra.tote, HIP); extra.tote.tint(e, 'Tote_Tint', col.set(L.toteCol)) }
+          if (L.coat) { const e = at(extra.coat, HIP); extra.coat.tint(e, 'Shirt_Tint', shirt(n.col)) } else if (L.skirt) { const e = at(extra.skirt, HIP); extra.skirt.tint(e, 'Pants_Tint', col.set(L.pants)) }
+          if (L.long) { const e = at(extra.hair, hy, nod); extra.hair.tint(e, 'Hair_Tint', col.set(L.hair)) }
+          if (L.hat) { const e = at(extra[L.hat], hy, nod); extra[L.hat].tint(e, 'Cap_Tint', col.set(L.hatCol)) }
+          if (L.mask) at(extra.mask, hy, nod);
+        }
         if (L.umb) { const ui = extra.umb.add(base); extra.umb.tint(ui, 'Umbrella_Tint', col.set(L.umb)) }
         pedPos.push({ x, z, y: 1.1 * s });
       }
@@ -1007,7 +1056,7 @@ export function createCity(kitRoot) {
     G.police.forEach((p, i) => {
       const c = cops[i], mv = p.mv; if (mv.e) c.userData.yaw = edgeFrame(mv.e, mv.from, mv.to, 0).yaw;
       const f = mv.e ? edgeFrame(mv.e, mv.from, mv.to, 0) : null;
-      c.position.set(mv.x + (f ? f.rx * 2.5 : 0), .03, mv.y + (f ? f.rz * 2.5 : 0)); c.rotation.y = c.userData.yaw;
+      c.position.set(mv.x + (f ? f.rx * 2.5 : 0), .03, mv.y + (f ? f.rz * 2.5 : 0)); c.rotation.y = c.userData.yaw; rollWheels(c, c.position.x, c.position.z);
       c.userData.red.material.emissiveIntensity = blink ? 8 : .3; c.userData.blue.material.emissiveIntensity = blink ? .3 : 8;
       O3.position.set(c.position.x, .25, c.position.z); O3.rotation.set(0, 0, 0); O3.scale.setScalar(16); O3.updateMatrix(); copGlow.setMatrixAt(i, O3.matrix); copGlow.setColorAt(i, col.set(blink ? 0xff2030 : 0x2060ff));
     });
@@ -1024,10 +1073,11 @@ export function createCity(kitRoot) {
       sPerson.position.set(0, 0, 0); sPerson.rotation.set(0, 0, 0); sPerson.visible = !car; sCar.visible = car; scooter.visible = !car && v.mounted;
       sp.shirt.set(G.disguised() ? 0x8a8090 : G.P.color); if (G.P.doubles) sp.shirt.multiplyScalar(1.5);   // white has to read as white under street lamps
       for (const m of sMats) m.color.copy(sp.shirt);
-      const moving = mv.e && G.now >= v.wait && G.now >= v.stun && !v.mounted, sw = moving ? Math.sin(time * 10) * .75 : 0;
-      sLegs.forEach((l, k) => { l.rotation.x = k ? -sw : sw }); sArms.forEach((a, k) => { a.rotation.x = k ? sw * .8 : -sw * .8 });
-      sPerson.position.y = v.mounted ? .2 : 0;
-      redCase.visible = !!G.P.doubles; redCase.position.y = 0; if (redCase.visible) sArms[1].rotation.x = 0;   // the carrying arm hangs still
+      const moving = mv.e && G.now >= v.wait && G.now >= v.stun && !v.mounted, g = gait(time * 10, moving ? .75 : 0, true);
+      pose(sLimb, moving ? g : null); if (car) rollWheels(sCar, suspect.position.x, suspect.position.z);
+      if (v.mounted) { sArms.forEach((a, k) => { a.rotation.set(-.55, 0, k ? -.1 : .1); a.low.rotation.x = -.75 }); sLegs.forEach((l, k) => { l.rotation.x = k ? -.2 : .12; l.low.rotation.x = .15 }) }   // hands on the bar
+      sPerson.position.y = v.mounted ? .2 : moving ? -g.drop : 0;
+      redCase.visible = !!G.P.doubles; redCase.position.set(.25, .24, 0); if (redCase.visible) { sArms[1].rotation.x = 0; sArms[1].low.rotation.x = 0 }   // the carrying arm hangs still
       ring.visible = beam.visible = v.scan > G.now; ring.position.y = 2.3 + Math.sin(time * 4) * .12;
       if (stage3) poseArrest(G, f, type, car);
       suspectPos = { x: suspect.position.x, z: suspect.position.z, y: car ? .9 : 1.1 };
@@ -1037,7 +1087,7 @@ export function createCity(kitRoot) {
       const mv = d.mv, f = mv.e ? edgeFrame(mv.e, mv.from, mv.to, 0) : null, type = mv.e ? mv.e.type : 'alley', lat = !f ? 0 : type === 'alley' ? .6 : ROAD_W[type] / 2 + 3.4; if (f) g.rotation.y = f.yaw;
       g.position.set(mv.x + (f ? f.rx * lat : 0), type === 'alley' ? .03 : .16, mv.y + (f ? f.rz * lat : 0));
       D.skirt.visible = !d.exposed; for (const m of D.shirts) m.color.set(d.exposed ? 0x59616b : G.P.color).multiplyScalar(d.exposed ? 1 : 1.5);
-      const sw = mv.e && G.now >= d.wait ? Math.sin(time * 10 + i * 2) * .75 : 0; D.legs.forEach((l, k) => { l.rotation.x = k ? -sw : sw }); D.arms.forEach((a, k) => { a.rotation.x = k ? sw * .8 : -sw * .8 });
+      const mov = mv.e && G.now >= d.wait, o = gait(time * 10 + i * 2, mov ? .75 : 0, true); pose(D.limb2, mov ? o : null); if (mov) g.position.y -= o.drop;
       D.pos = { x: g.position.x, z: g.position.z, y: 1.1, d: !d.exposed };
     });
     rainMat.uniforms.uT.value = time; waterMat.uniforms.uT.value = time; reflMat.uniforms.uT.value = time;
@@ -1057,8 +1107,8 @@ export function createCity(kitRoot) {
     Object.assign(shot, { x: S.x + rx * out, z: S.z + rz * out, ax, az, sx: rx * sgn, sz: rz * sgn });
     scooter.visible = false; sPerson.visible = true;
     if (car) { sPerson.position.set(-1.9, 0, .6); }   // out of the car, on its left
-    redCase.position.y = -.14;   // set down on the pavement
-    sArms.forEach((a, k) => { a.rotation.set(-2.75, 0, k ? .35 : -.35) }); sLegs.forEach(l => { l.rotation.x = 0 });
+    redCase.position.set(.42, -.14, 0);   // set down on the pavement
+    sArms.forEach((a, k) => { a.rotation.set(-2.6, 0, k ? .42 : -.42); a.low.rotation.x = -.5 }); sLegs.forEach(l => { l.rotation.x = l.low.rotation.x = 0 }); sPerson.position.y = 0;
     officers.forEach((o, k) => { o.visible = true; const back = 2.9 + k * .5, sd = (k ? 1.25 : -1.25) + (car ? 1.9 : 0); o.position.set(S.x - ax * back + rx * sd, S.y, S.z - az * back + rz * sd); const tx = S.x + (car ? rx * 1.9 : 0) - o.position.x, tz = S.z + (car ? rz * 1.9 : 0) - o.position.z; o.rotation.y = Math.atan2(tx, tz) });
     const c = cops[(G.result.by || 1) - 1], toRoad = off && !car ? off - 2.2 : 0;
     c.position.set(S.x - ax * 9 - rx * toRoad, .03, S.z - az * 9 - rz * toRoad); c.rotation.y = yaw + (road ? .55 : .12);
@@ -1110,5 +1160,5 @@ export function createCity(kitRoot) {
     const ok = cands.filter(c => c.d < Math.max(14, 520 / c.dist)).sort((a, b) => a.d - b.d);
     return ok[0] || null;
   }
-  return { scene, update, render, renderShot, track, setDetail, pick: pickAt, cam };
+  return { scene, update, render, renderShot, track, setDetail, pick: pickAt, cam, debug: { ped: pedPos, car: carPos, suspect: () => suspectPos } };
 }
