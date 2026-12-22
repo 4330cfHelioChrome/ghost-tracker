@@ -3,7 +3,7 @@
 import { W, H, GRADES, GRADE_AT } from './sim.js';
 import { staticMap, UI } from './laptop.js';
 const MONO = "'Share Tech Mono', monospace";
-const MARK = { hack: [UI.cyan, 'HACK'], tag: [UI.green, 'TAG'], miss: [UI.amber, 'WRONG'], order: [UI.blue, 'ORDER'], spot: ['#e6c46a', 'SPOTTED'], break: ['#e08a5a', 'BROKE AWAY'], trace: [UI.red, 'TRACED'], arrest: [UI.red, 'ARREST'] };
+const MARK = { hack: [UI.cyan, 'HACK'], tag: [UI.green, 'TAG'], miss: [UI.amber, 'WRONG'], double: ['#c9c2ac', 'DOUBLE'], order: [UI.blue, 'ORDER'], spot: ['#e6c46a', 'SPOTTED'], break: ['#e08a5a', 'BROKE AWAY'], trace: [UI.red, 'TRACED'], arrest: [UI.red, 'ARREST'] };
 
 export function playReplay(cv, G) {
   const g = cv.getContext('2d'), s = cv.width / W, map = staticMap(s), T = G.trail, end = G.result.time, dur = Math.min(9, 4 + end / 30), t0 = performance.now(), mine = cv.dataset.run = String(t0);
