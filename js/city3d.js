@@ -1160,5 +1160,5 @@ export function createCity(kitRoot) {
     const ok = cands.filter(c => c.d < Math.max(14, 520 / c.dist)).sort((a, b) => a.d - b.d);
     return ok[0] || null;
   }
-  return { scene, update, render, renderShot, track, setDetail, pick: pickAt, cam, debug: { ped: pedPos, car: carPos, suspect: () => suspectPos } };
+  return { scene, update, render, renderShot, track, setDetail, pick: pickAt, cam, actors: { ped: pedPos, car: carPos, suspect: () => suspectPos } };
 }
