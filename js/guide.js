@@ -25,6 +25,7 @@ export function advise(G, plain) {
     const at = tap || tip || lk || nodes[live[0].node];
     return out('Not on this feed? He looks like: ' + G.P.look.toLowerCase() + '. Try a camera nearby.', { app: 'cctv', nodes: camsNear(G, at.x, at.y) });
   }
+  if (live.length && G.P.doubles) return out(G.stats.miss && G.charges > 0 && G.energy >= G.P.counter.cost ? 'Too many white coats? ' + G.P.counter.name + ' marks the real one on every feed.' : 'White coats without a red case are doubles. Zoom in, then click the one with the case.', { app: G.stats.miss && G.charges > 0 ? 'ops' : 'cctv' });
   if (live.length) return out('Look for: ' + G.P.look.toLowerCase() + '. Click him on the feed to tag him.', { app: 'cctv' });
   if (G.feeds.length) return out('Connecting to the camera...', { app: 'cctv' });
   if (tap) return out('Phone tap: he is heading for ' + title(district(tap.x, tap.y)) + '. Watch a camera there or send a patrol ahead.', { app: 'cctv', key: 'R', nodes: camsNear(G, tap.x, tap.y) });
