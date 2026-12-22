@@ -7,7 +7,8 @@ export const STEPS = [['find', 'FIND'], ['tag', 'TAG'], ['close', 'CLOSE IN'], [
 const camsNear = (G, x, y, n = 2) => nodes.filter(q => q.cam && !G.feeds.some(f => f.node === q.id)).map(q => [Math.hypot(q.x - x, q.y - y), q]).sort((a, b) => a[0] - b[0]).slice(0, n).map(q => q[1].id);
 
 // -> { step, text, app: dock icon to point at, key: other key to press, nodes: map nodes to ring }
-export function advise(G) {
+export function advise(G, plain) {
+  if (G.coach && !plain) return G.coach.advice();   // training case: the lesson decides
   const lk = G.lastKnown, age = lk ? G.now - lk.t : 999, live = G.feeds.filter(f => f.ready <= G.now), tap = G.tips.find(t => t.kind === 'tap'), tip = G.tips.find(t => t.kind !== 'tap');
   const step = G.chase ? 3 : age < 15 ? 2 : live.length ? 1 : 0, out = (text, o = {}) => ({ step, text, nodes: [], ...o });
   if (G.radioArmed) return out('Click a junction ahead of him. The nearest patrol drives there and waits.', { app: 'map' });
