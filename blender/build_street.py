@@ -6,7 +6,7 @@ material of a prop separately, so materials named *_Tint are recolored per insta
 Axes: Blender -Y is the prop's forward (becomes +Z in three.js), +X is its left, Z is up.
 Run:  python build_street.py  (needs `pip install bpy`)
 """
-import bpy, bmesh, math, os, base64, json
+import bpy, bmesh, math, os, base64, json, random
 from mathutils import Vector
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets')
@@ -100,7 +100,8 @@ def coll(name):
 
 def obj_from_bm(name, bm, m, parent, c, loc=(0, 0, 0), rot=(0, 0, 0)):
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
-    for p in me.polygons: p.use_smooth = False
+    for p in me.polygons: p.use_smooth = True
+    me.set_sharp_from_angle(angle=math.radians(38))   # round bodies shade smoothly, real corners stay crisp
     me.materials.append(m)
     o = bpy.data.objects.new(name, me); o.location = loc; o.rotation_euler = rot; o.parent = parent
     c.objects.link(o); return o
@@ -150,6 +151,45 @@ class Prop:
         rot = (0, math.pi / 2, 0)
         self.cyl('Tire', r, w, (x, y, r), M['tire'], seg=14, rot=rot)
         self.cyl('Rim', r * 0.6, w + 0.02, (x, y, r), M['rim'], seg=10, rot=rot)
+    # --- detailed parts, used by the models seen close to a camera ---
+    def bbox(self, part, size, loc, m, b=.03, rot=(0, 0, 0), seg=1):
+        bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1)
+        for v in bm.verts: v.co = Vector((v.co.x * size[0], v.co.y * size[1], v.co.z * size[2]))
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=min(b, min(size) * .49), segments=seg, affect='EDGES', profile=.5, clamp_overlap=True)
+        return obj_from_bm(self._nm(part), bm, m, self.root, self.c, loc, rot)
+    def rings(self, part, rows, m, loc=(0, 0, 0), rot=(0, 0, 0), cap=True):
+        """Skin a stack of equal-length point rings (lofted car bodies, torsos, sleeves)."""
+        bm = bmesh.new(); R = [[bm.verts.new(q) for q in r] for r in rows]; n = len(R[0])
+        for a, b in zip(R, R[1:]):
+            for k in range(n): bm.faces.new((a[k], a[(k + 1) % n], b[(k + 1) % n], b[k]))
+        if cap: bm.faces.new(R[0]); bm.faces.new(R[-1])
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        return obj_from_bm(self._nm(part), bm, m, self.root, self.c, loc, rot)
+    def body(self, part, prof, m, seg=14, loc=(0, 0, 0), rot=(0, 0, 0)):
+        """Upright limb or torso: [(z, half width, half depth, y offset), ...]"""
+        return self.rings(part, [[(rx * math.cos(2 * math.pi * k / seg), yo + ry * math.sin(2 * math.pi * k / seg), z) for k in range(seg)] for z, rx, ry, yo in prof], m, loc, rot)
+    def strut(self, part, a, b, w, d, m):
+        a, b = Vector(a), Vector(b); q = (b - a).to_track_quat('Z', 'Y')
+        return self.box(part, (w, d, (b - a).length), (a + b) / 2, m, rot=q.to_euler())
+    def tubeline(self, part, pts, r, m, seg=8):
+        P = [Vector(q) for q in pts]; rows = []; side = None
+        for i, q in enumerate(P):
+            t = (P[min(i + 1, len(P) - 1)] - P[max(i - 1, 0)]).normalized()
+            side = (t.cross(Vector((0, 1, 0)) if abs(t.y) < .9 else Vector((1, 0, 0))) if side is None else side - t * side.dot(t)).normalized(); up = t.cross(side)
+            rr = r[i] if isinstance(r, (list, tuple)) else r
+            rows.append([tuple(q + side * rr * math.cos(2 * math.pi * k / seg) + up * rr * math.sin(2 * math.pi * k / seg)) for k in range(seg)])
+        return self.rings(part, rows, m)
+    def alloy(self, x, y, r, w):
+        """Tyre with a rounded shoulder, dished rim, five spokes and a hub."""
+        s = 1 if x > 0 else -1; rot = (0, s * math.pi / 2, 0); N = 18
+        prof = [(r * .66, -w / 2), (r * .93, -w / 2), (r, -w / 2 + .035), (r, w / 2 - .035), (r * .93, w / 2), (r * .68, w / 2)]
+        self.rings('Tire', [[(q * math.cos(2 * math.pi * k / N), q * math.sin(2 * math.pi * k / N), z) for k in range(N)] for q, z in prof], M['tire'], (x, y, r), rot)
+        lip = [(r * .69, w / 2 + .004), (r * .62, w / 2 - .012), (r * .6, w / 2 - .06)]
+        self.rings('Lip', [[(q * math.cos(2 * math.pi * k / N), q * math.sin(2 * math.pi * k / N), z) for k in range(N)] for q, z in lip], M['rim'], (x, y, r), rot, cap=False)
+        self.cyl('Disc', r * .6, .02, (x + s * (w / 2 - .07), y, r), M['trim'], seg=N, rot=rot)
+        for k in range(5):
+            a = k * 2 * math.pi / 5; self.box('Spoke', (.03, r * .56, r * .17), (x + s * (w / 2 - .03), y + math.cos(a) * r * .33, r + math.sin(a) * r * .33), M['rim'], rot=(a, 0, 0))
+        self.cyl('Hub', r * .16, .05, (x + s * (w / 2 - .02), y, r), M['rim'], seg=10, rot=rot)
 
 # ---------------- vehicles ----------------
 def sedan_body(p, paint):
@@ -167,17 +207,12 @@ def sedan_body(p, paint):
         p.wheel(s * .8, -1.42, .33, .24); p.wheel(s * .8, 1.42, .33, .24)
     p.box('Plate', (.52, .03, .11), (0, -2.4, .42), M['plate']); p.box('Plate', (.52, .03, .11), (0, 2.42, .6), M['plate'])
 
-pr = Prop('Car_Sedan'); sedan_body(pr, M['paint'])
+pr = Prop('Car_Sedan_Lo'); sedan_body(pr, M['paint'])
 
-pr = Prop('Car_Taxi'); sedan_body(pr, M['paint'])
+pr = Prop('Car_Taxi_Lo'); sedan_body(pr, M['paint'])
 pr.box('Sign', (.5, .18, .2), (0, .1, 1.57), M['taxi'])
 
-pr = Prop('Car_Police'); sedan_body(pr, M['pwhite'])
-pr.prism('Stripe', [(-2.2, .58), (2.2, .58), (2.2, .7), (-2.2, .7)], 1.86, 1.86, M['pstripe'])
-pr.box('Bar', (1.1, .28, .08), (0, .05, 1.5), M['trim'])
-pr.box('Red', (.48, .24, .12), (-.27, .05, 1.59), M['pred']); pr.box('Blue', (.48, .24, .12), (.27, .05, 1.59), M['pblue'])
-
-pr = Prop('Car_SUV')
+pr = Prop('Car_SUV_Lo')
 pr.prism('Body', [(-2.35, .38), (-1.9, .38), (-1.85, .72), (-1.45, .82), (-1.05, .72), (-1.0, .38), (1.0, .38), (1.05, .72), (1.45, .82),
                   (1.85, .72), (1.9, .38), (2.35, .38), (2.38, .9), (2.3, 1.12), (-1.05, 1.12), (-2.2, .98), (-2.38, .75)], 1.92, 1.86, M['paint'], bevel=.04)
 pr.prism('Cabin', [(2.28, 1.1), (2.18, 1.72), (-.4, 1.76), (-1.08, 1.1)], 1.8, 1.5, M['glass'])
@@ -190,25 +225,6 @@ for s in (-1, 1):
 pr.box('Bumper', (1.9, .2, .25), (0, -2.38, .48), M['trim']); pr.box('Bumper', (1.9, .2, .25), (0, 2.4, .48), M['trim'])
 pr.box('Plate', (.52, .03, .11), (0, -2.5, .5), M['plate']); pr.box('Plate', (.52, .03, .11), (0, 2.52, .7), M['plate'])
 
-pr = Prop('Bus')
-pr.prism('Body', [(-5.6, .35), (5.6, .35), (5.62, 3.0), (-5.45, 3.05), (-5.62, 2.5)], 2.5, 2.42, M['paint'], bevel=.06)
-pr.prism('Windows', [(-4.6, 1.35), (5.3, 1.35), (5.3, 2.55), (-4.6, 2.55)], 2.53, 2.53, M['buswin'])
-pr.prism('Windshield', [(-5.64, 1.0), (-5.5, 1.0), (-5.47, 2.55), (-5.61, 2.45)], 2.3, 2.3, M['glass'])
-pr.box('Dest', (1.6, .06, .26), (0, -5.6, 2.75), M['busled'])
-pr.box('Skirt', (2.52, 11.1, .25), (0, 0, .42), M['trim'])
-for y in [-3.4 + k * 1.45 for k in range(7)]: pr.box('Pillar', (2.57, .14, 1.22), (0, y, 1.95), M['trim'])   # window pillars
-for y in (-4.75, .35): pr.box('Door', (.05, 1.1, 2.2), (-1.26, y, 1.45), M['glass'])   # doors on the kerb side
-pr.box('RearWin', (2.0, .05, .85), (0, 5.62, 2.25), M['buswin'])
-pr.box('RearNo', (.7, .05, .22), (0, 5.63, 2.85), M['busled'])
-pr.box('RearAd', (2.1, .04, .7), (0, 5.62, 1.15), M['ad'])
-pr.box('RoofPod', (1.7, 2.6, .32), (0, .8, 3.2), M['acbody'])
-pr.box('Plate', (.52, .03, .11), (0, 5.64, .55), M['plate'])
-for s in (-1, 1):
-    pr.box('MirrorArm', (.5, .05, .05), (s * 1.45, -5.4, 2.4), M['trim']); pr.box('Mirror', (.06, .2, .4), (s * 1.7, -5.4, 2.2), M['trim'])
-    pr.box('Head', (.36, .06, .16), (s * .9, -5.63, .75), M['head'])
-    pr.box('Tail', (.2, .06, .5), (s * 1.05, 5.63, 1.1), M['tail'])
-    pr.wheel(s * 1.05, -3.6, .5, .32); pr.wheel(s * 1.05, 3.3, .5, .32)
-
 pr = Prop('Scooter')
 pr.box('Deck', (.18, .9, .06), (0, 0, .14), M['scoot'])
 pr.cyl('Stem', .025, 1.0, (0, -.42, .62), M['steel'], seg=6, rot=(-.18, 0, 0))
@@ -216,20 +232,20 @@ pr.box('Bar', (.5, .04, .04), (0, -.51, 1.1), M['steel'])
 for y in (-.45, .45): pr.cyl('Tire', .1, .06, (0, y, .1), M['tire'], seg=10, rot=(0, math.pi / 2, 0))
 
 # ---------------- people (parts placed and animated by the web page) ----------------
-pr = Prop('Person_Torso')      # origin = hip joint (0.92 m above ground)
+pr = Prop('Person_Torso_Lo')      # origin = hip joint (0.92 m above ground)
 pr.cyl('Hips', .15, .16, (0, 0, .04), M['pants'], seg=8, scale=(1, .7, 1))
 pr.cyl('Chest', .155, .42, (0, 0, .29), M['shirt'], seg=8, r2=.2, scale=(1, .62, 1))
 pr.cyl('Shoulders', .2, .1, (0, 0, .55), M['shirt'], seg=8, r2=.1, scale=(1, .62, 1))
-pr = Prop('Person_Head')       # origin = base of the neck (1.52 m)
+pr = Prop('Person_Head_Lo')       # origin = base of the neck (1.52 m)
 pr.cyl('Neck', .05, .1, (0, 0, .03), M['skin'], seg=6)
 pr.ico('Head', .105, (0, 0, .17), M['skin'], sub=1, squash=(.9, 1, 1.12))
 pr.ico('Hair', .113, (0, .014, .2), M['hair'], sub=1, squash=(.93, 1.02, .95))
 pr.box('Nose', (.03, .04, .045), (0, -.1, .16), M['skin'])
-pr = Prop('Person_Leg')        # origin = hip joint, hangs down
+pr = Prop('Person_Leg_Lo')        # origin = hip joint, hangs down
 pr.cyl('Thigh', .082, .46, (0, 0, -.23), M['pants'], seg=7, r2=.07)
 pr.cyl('Shin', .066, .42, (0, 0, -.65), M['pants'], seg=7, r2=.052)
 pr.box('Shoe', (.1, .26, .08), (0, -.05, -.88), M['shoe'])
-pr = Prop('Person_Arm')        # origin = shoulder joint, hangs down
+pr = Prop('Person_Arm_Lo')        # origin = shoulder joint, hangs down
 pr.cyl('Sleeve', .058, .56, (0, 0, -.28), M['shirt'], seg=6, r2=.046)
 pr.ico('Hand', .046, (0, 0, -.6), M['skin'], sub=1, squash=(.8, 1, 1.2))
 pr = Prop('Person_Bag')        # backpack, origin = hip joint
@@ -239,24 +255,6 @@ pr.cyl('Canopy', .56, .26, (0, 0, 2.12), M['umb'], seg=8, r2=.02)
 pr.cyl('Shaft', .012, .95, (.0, 0, 1.6), M['steel'], seg=4)
 
 # ---------------- street furniture ----------------
-pr = Prop('StreetLamp')        # arm reaches toward +X (the road)
-pr.box('Base', (.36, .36, .5), (0, 0, .25), M['steel'])
-pr.cyl('Pole', .1, 8.2, (0, 0, 4.1), M['steel'], seg=8, r2=.065)
-pr.box('Arm', (2.0, .09, .09), (.95, 0, 8.05), M['steel'], rot=(0, -.12, 0))
-pr.box('Head', (.8, .34, .16), (1.95, 0, 8.12), M['steel'])
-pr.box('Lens', (.66, .26, .04), (1.95, 0, 8.02), M['lamp'])
-
-pr = Prop('TrafficLight')      # stands on the right curb, arm over the lanes (+X), lenses face +Y (oncoming)
-pr.cyl('Pole', .13, 6.2, (0, 0, 3.1), M['steelL'], seg=8, r2=.1)
-pr.box('Arm', (5.2, .12, .14), (2.6, 0, 5.9), M['steelL'])
-pr.box('Housing', (1.3, .32, .36), (4.6, 0, 5.62), M['steel'])
-pr.box('Visor', (1.3, .26, .04), (4.6, .26, 5.82), M['steel'])
-for k, key in enumerate(('sigR', 'sigA', 'sigG')):
-    pr.cyl('Lens' + key, .12, .06, (4.2 + k * .4, .17, 5.62), M[key], seg=10, rot=(math.pi / 2, 0, 0))
-pr.box('PedBox', (.3, .22, .55), (0, .2, 2.7), M['steel'])
-pr.box('PedLens', (.22, .03, .2), (0, .32, 2.82), M['sigR'])
-pr.box('PedLensG', (.22, .03, .2), (0, .32, 2.58), M['sigG'])
-
 pr = Prop('UtilityPole')
 pr.cyl('Pole', .17, 10.5, (0, 0, 5.25), M['concrete'], seg=8, r2=.12)
 pr.box('Cross', (2.0, .12, .12), (0, 0, 9.6), M['steel']); pr.box('Cross', (1.5, .12, .12), (0, 0, 8.8), M['steel'])
@@ -269,13 +267,6 @@ pr.box('LampArm', (1.3, .07, .07), (.65, 0, 6.3), M['steel'], rot=(0, -.2, 0))
 pr.box('LampHead', (.5, .24, .12), (1.3, 0, 6.45), M['steel'])
 pr.box('LampLens', (.42, .18, .03), (1.3, 0, 6.38), M['lamp'])
 
-pr = Prop('Tree')
-pr.cyl('Trunk', .15, 3.4, (0, 0, 1.7), M['bark'], seg=6, r2=.08)
-pr.ico('Leaves', 1.5, (0, 0, 3.8), M['leaf'], sub=1, squash=(1, 1, 1.15))
-pr.ico('Leaves', 1.15, (.6, .3, 4.9), M['leaf'], sub=1)
-pr.ico('Leaves', 1.05, (-.55, -.4, 4.5), M['leaf'], sub=1)
-pr.box('Grate', (1.3, 1.3, .06), (0, 0, .03), M['steel'])
-
 pr = Prop('BusStop')           # open side faces +X (the road)
 for y in (-1.9, 1.9):
     for x in (-.7, .7): pr.box('Post', (.08, .08, 2.6), (x, y, 1.3), M['steelL'])
@@ -286,11 +277,6 @@ pr.box('Bench', (.45, 2.2, .08), (-.4, -.4, .48), M['steelL'])
 pr.box('Route', (.06, 1.4, .3), (.7, 0, 2.4), M['route'])
 pr.cyl('SignPole', .05, 3.0, (.85, -2.3, 1.5), M['steelL'], seg=6)
 pr.box('SignBoard', (.05, .6, .5), (.85, -2.3, 2.8), M['route'])
-
-pr = Prop('VendingMachine')    # front faces +X
-pr.box('Body', (.75, .95, 1.85), (0, 0, .93), M['vend'])
-pr.box('Front', (.04, .8, 1.05), (.38, 0, 1.2), M['vendF'])
-pr.box('Slot', (.05, .6, .18), (.38, 0, .35), M['trim'])
 
 pr = Prop('TrashBags')
 pr.ico('Bag', .35, (0, 0, .28), M['trash'], sub=1, squash=(1, 1, .85))
@@ -407,6 +393,244 @@ for k in range(13):
 pr.cyl('Mast', .06, 2.5, (0, -1.5, 7.0), M['steelL'], seg=5)
 pr.ico('Top', .14, (0, -1.5, 8.3), M['red'], sub=1)
 
+# ---------------- detailed models (drawn near the cameras; the *_Lo versions above take over in the distance) ----------------
+random.seed(5)
+M.update({
+    'pillar': mat('PillarBlack', (0.012, 0.012, 0.014), 0.25, 0.2),
+    'seam': mat('Seam', (0.006, 0.006, 0.007), 0.9),
+    'chrome': mat('Chrome', (0.7, 0.72, 0.75), 0.15, 0.95),
+    'drl': mat('DayLight', (0.9, 0.95, 1), 0.2, 0, (0.85, 0.93, 1), 5),
+    'ind': mat('Indicator', (1, 0.45, 0.05), 0.3, 0, (1, 0.35, 0.02), 1.2),
+    'shirtD': mat('Trouser_Seam', (0.03, 0.03, 0.035), 0.9),
+    'zip': mat('Zipper', (0.5, 0.52, 0.55), 0.35, 0.7),
+    'sole': mat('Sole', (0.55, 0.55, 0.52), 0.8),
+    'eye': mat('Eye', (0.015, 0.012, 0.01), 0.3),
+    'white': mat('ClothWhite', (0.85, 0.86, 0.88), 0.8),
+    'navy': mat('PoliceNavy', (0.02, 0.035, 0.09), 0.7),
+    'hatY': mat('HardHat', (0.95, 0.62, 0.05), 0.35),
+    'helmet': mat('HelmetShell', (0.05, 0.05, 0.06), 0.18, 0.2),
+    'visor': mat('VisorGlass', (0.02, 0.025, 0.035), 0.05, 0.7),
+    'canvasT': mat('HatCanvas', (0.42, 0.36, 0.22), 0.95),
+    'jianH': mat('LongHair', (0.03, 0.018, 0.014), 0.45),
+    'droneB': mat('DroneBody', (0.09, 0.1, 0.115), 0.4, 0.4),
+    'rotor': mat('RotorDisc', (0.2, 0.22, 0.25), 0.6),
+    'droneL': mat('DroneLight', (0.3, 0.75, 1), 0.3, 0, (0.25, 0.65, 1), 7),
+    'spike': mat('SpikeSteel', (0.75, 0.77, 0.8), 0.25, 0.9),
+    'shut': mat('Shutter', (0.4, 0.42, 0.44), 0.45, 0.6),
+    'closed': mat('ClosedSign', (1, 0.12, 0.1), 0.3, 0, (1, 0.08, 0.06), 4),
+    'tack': mat('TactileYellow', (0.85, 0.62, 0.08), 0.8),
+})
+def section(hw, zb, zt, y, crown=.02):
+    """Half-rounded car cross-section at one station along the body: sill, door, shoulder line, deck."""
+    m_ = zb + (zt - zb) * .55
+    R = [(hw * .93, zb), (hw * .99, zb + (zt - zb) * .22), (hw, m_), (hw * .965, zt - (zt - zb) * .1), (hw * .86, zt), (hw * .45, zt + crown)]
+    return [(x, y, z) for x, z in R] + [(-x, y, z) for x, z in reversed(R)]
+
+def car_body(p, st, paint): p.rings('Body', [section(hw, zb, zt, y) for y, zb, zt, hw in st], paint)
+
+def greenhouse(p, y, zb, zt, wb, wt, paint, post):
+    """y = (windscreen base, roof front, roof rear, rear base). Glass cabin with body-colour roof and pillars."""
+    y0, y1, y2, y3 = y
+    q = lambda w, yy, z: ((-w, yy, z), (w, yy, z))
+    bm = bmesh.new(); a = [bm.verts.new(v) for v in (*q(wb, y0, zb), *q(wb, y3, zb), *q(wt, y1, zt), *q(wt, y2, zt))]
+    for f in ((0, 1, 5, 4), (1, 3, 7, 5), (3, 2, 6, 7), (2, 0, 4, 6)): bm.faces.new([a[k] for k in f])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces); obj_from_bm(p._nm('Glass'), bm, M['glass'], p.root, p.c)
+    rows = []   # crowned roof skin
+    for t in (0, .12, .5, .88, 1):
+        yy = y1 - .03 + (y2 - y1 + .06) * t; c = .045 * math.sin(math.pi * (.12 + t * .76)); e = wt + .02
+        rows.append([(-e, yy, zt - .015), (-e * .9, yy, zt + c * .6), (-e * .4, yy, zt + c), (e * .4, yy, zt + c), (e * .9, yy, zt + c * .6), (e, yy, zt - .015)])
+    p.rings('Roof', rows, paint)
+    for s in (-1, 1):
+        o = .012 * s
+        p.strut('PillarA', (s * wb + o, y0, zb), (s * wt + o, y1, zt), .07, .05, paint); p.strut('PillarC', (s * wb + o, y3, zb), (s * wt + o, y2, zt), .16, .05, paint)
+        for yy in post: p.strut('PillarB', (s * wb + o, yy, zb), (s * wt + o, yy, zt), .09, .03, M['pillar'])
+
+def car_trim(p, hw, front, rear, sill, belt, seams, handles, wheel, wy):
+    for s in (-1, 1):
+        for yy in seams: p.box('Seam', (.012, .014, belt - sill - .12), (s * (hw + .001), yy, (belt + sill) / 2 + .02), M['seam'])
+        for yy in handles: p.box('Handle', (.03, .17, .028), (s * (hw + .005), yy, belt - .13), M['chrome'])
+        p.box('SideSkirt', (.03, abs(wy[1] - wy[0]) - .9, .08), (s * hw * .97, (wy[0] + wy[1]) / 2, sill + .03), M['trim'])
+        p.box('BeltTrim', (.015, 2.0, .02), (s * hw * .985, .1, belt - .015), M['chrome'])
+        for yy in wy: p.cyl('Arch', wheel[0] * 1.2, .5, (s * (hw - .29), yy, wheel[0] + .02), M['seam'], seg=18, rot=(0, math.pi / 2, 0)); p.alloy(s * (hw - wheel[1] / 2 - .005), yy, *wheel)
+
+def sedan_hi(p, paint):
+    a = lambda c: [(c - .43, .30, 0), (c - .37, .5, 0), (c - .22, .66, 0), (c, .72, 0), (c + .22, .66, 0), (c + .37, .5, 0), (c + .43, .30, 0)]
+    top = lambda y: .78 + .17 * min(1, max(0, (y + 2.3) / 1.2)) if y < 0 else .97 - .06 * max(0, (y - 1.4) / .9)
+    ys = [(-2.37, .44, .6), (-2.33, .34, .70), (-2.2, .28, .78), (-2.0, .28, 0)] + a(-1.42) + [(-.8, .27, 0), (0, .27, 0), (.8, .27, 0)] + a(1.42) + [(2.05, .3, 0), (2.25, .34, 0), (2.34, .42, .86), (2.37, .52, .76)]
+    wid = lambda y: .92 - .13 * max(0, (abs(y) - 1.75) / .6) ** 2
+    car_body(p, [(y, zb, zt or top(y), wid(y)) for y, zb, zt in ys], paint)
+    greenhouse(p, (-1.06, -.38, .62, 1.42), .94, 1.43, .80, .62, paint, (.14,))
+    car_trim(p, .92, -2.37, 2.37, .28, .94, (-.92, .12, 1.0), (-.02, .9), (.335, .22), (-1.42, 1.42))
+    p.box('Grille', (.86, .03, .16), (0, -2.355, .58), M['pillar'])
+    for k in range(4): p.box('Slat', (.82, .012, .012), (0, -2.374, .525 + k * .036), M['chrome'])
+    p.box('Intake', (1.3, .04, .11), (0, -2.32, .38), M['pillar']); p.box('Diffuser', (1.3, .04, .12), (0, 2.35, .42), M['pillar'])
+    for s in (-1, 1):
+        p.bbox('Head', (.36, .1, .1), (s * .63, -2.29, .69), M['head'], .03, rot=(0, 0, s * .22)); p.box('DRL', (.38, .02, .018), (s * .63, -2.345, .625), M['drl'], rot=(0, 0, s * .22))
+        p.bbox('Tail', (.42, .08, .1), (s * .6, 2.325, .78), M['tail'], .02, rot=(0, 0, -s * .14)); p.box('Ind', (.1, .05, .05), (s * .78, 2.31, .69), M['ind'])
+        p.bbox('Mirror', (.2, .13, .13), (s * .98, -.78, 1.02), paint, .035); p.box('MirrorGlass', (.15, .01, .09), (s * .99, -.712, 1.02), M['chrome'])
+        p.strut('Wiper', (s * .12, -1.03, .985), (s * .12 - .3, -.82, 1.13), .012, .012, M['seam'])
+        p.cyl('Exhaust', .035, .08, (s * .55, 2.36, .36), M['chrome'], seg=10, rot=(math.pi / 2, 0, 0))
+    p.box('TailBar', (.8, .03, .02), (0, 2.372, .8), M['tail'])
+    p.box('Plate', (.52, .02, .11), (0, -2.385, .44), M['plate']); p.box('Plate', (.52, .02, .11), (0, 2.38, .6), M['plate'])
+    p.tubeline('Antenna', [(0, .55, 1.46), (0, .7, 1.6)], .008, M['seam'], seg=5)
+
+pr = Prop('Car_Sedan'); sedan_hi(pr, M['paint'])
+pr = Prop('Car_Taxi'); sedan_hi(pr, M['paint'])
+pr.bbox('SignBase', (.6, .2, .05), (0, .1, 1.5), M['trim'], .02); pr.bbox('Sign', (.54, .16, .17), (0, .1, 1.6), M['taxi'], .05, seg=2)
+for s in (-1, 1): pr.box('DoorBand', (.01, 1.7, .16), (s * .926, .05, .62), M['white'])
+
+pr = Prop('Car_Police'); sedan_hi(pr, M['pwhite'])
+for s in (-1, 1):
+    pr.box('Stripe', (.012, 1.75, .17), (s * .925, 0, .62), M['pstripe']); pr.box('Stripe2', (.013, 1.75, .035), (s * .926, 0, .755), M['pred'])
+    pr.box('PushBar', (.05, .06, .42), (s * .34, -2.46, .55), M['trim'])
+pr.box('PushBar', (1.1, .05, .05), (0, -2.47, .72), M['trim']); pr.box('PushBar', (1.1, .05, .05), (0, -2.47, .44), M['trim'])
+pr.box('HoodStripe', (.5, .5, .01), (0, -1.75, .91), M['pstripe'], rot=(-.08, 0, 0))
+pr.bbox('Bar', (1.2, .3, .06), (0, .05, 1.52), M['trim'], .02); pr.bbox('BarMid', (.2, .26, .12), (0, .05, 1.6), M['white'], .03)
+pr.bbox('Red', (.46, .27, .13), (-.35, .05, 1.61), M['pred'], .05, seg=2); pr.bbox('Blue', (.46, .27, .13), (.35, .05, 1.61), M['pblue'], .05, seg=2)
+
+pr = Prop('Car_SUV')
+arch = lambda c: [(c - .49, .38, 0), (c - .42, .62, 0), (c - .25, .8, 0), (c, .86, 0), (c + .25, .8, 0), (c + .42, .62, 0), (c + .49, .38, 0)]
+suv = [(-2.42, .5, .78), (-2.38, .42, .92), (-2.2, .38, 1.0), (-2.02, .38, 0)] + arch(-1.45) + [(-.8, .36, 0), (0, .36, 0), (.8, .36, 0)] + arch(1.45) + [(2.1, .38, 0), (2.34, .42, 1.12), (2.42, .5, 1.05)]
+car_body(pr, [(y, zb, zt or 1.03 + .1 * min(1, max(0, (y + 2) / 1.2)), .97 - .1 * max(0, (abs(y) - 1.95) / .47) ** 2) for y, zb, zt in suv], M['paint'])
+greenhouse(pr, (-1.08, -.42, 2.0, 2.32), 1.1, 1.72, .86, .70, M['paint'], (.12, 1.18))
+car_trim(pr, .97, -2.42, 2.42, .38, 1.12, (-.94, .12, 1.12), (-.04, .96), (.385, .25), (-1.45, 1.45))
+pr.box('Grille', (1.0, .03, .26), (0, -2.41, .74), M['pillar'])
+for k in range(5): pr.box('Slat', (.94, .012, .014), (0, -2.43, .64 + k * .05), M['chrome'])
+for s in (-1, 1):
+    pr.bbox('Head', (.36, .1, .13), (s * .67, -2.35, .88), M['head'], .03, rot=(0, 0, s * .2)); pr.box('Fog', (.16, .03, .06), (s * .68, -2.42, .56), M['drl'])
+    pr.bbox('Tail', (.12, .1, .42), (s * .82, 2.38, 1.0), M['tail'], .03); pr.bbox('Mirror', (.2, .14, .16), (s * 1.03, -.8, 1.2), M['paint'], .035)
+    pr.bbox('RoofRail', (.045, 2.1, .045), (s * .62, .8, 1.82), M['chrome'], .015)
+    pr.box('Cladding', (.03, 1.9, .1), (s * .965, 0, .46), M['trim'])
+pr.bbox('Spoiler', (1.3, .3, .05), (0, 2.1, 1.76), M['paint'], .02)
+pr.box('Bumper', (1.6, .06, .14), (0, -2.42, .5), M['trim']); pr.box('Bumper', (1.6, .06, .16), (0, 2.42, .54), M['trim'])
+pr.box('Plate', (.52, .02, .11), (0, -2.46, .52), M['plate']); pr.box('Plate', (.52, .02, .11), (0, 2.46, .74), M['plate'])
+
+pr = Prop('Bus')
+sec = lambda y, k=1.0, dz=0: [(x * k, y, z + dz) for x, z in ((1.24, .36), (1.26, .8), (1.26, 2.7), (1.2, 2.92), (1.02, 3.04), (-1.02, 3.04), (-1.2, 2.92), (-1.26, 2.7), (-1.26, .8), (-1.24, .36))]
+pr.rings('Body', [sec(-5.66, .9), sec(-5.58, .97), sec(-5.4), sec(5.45), sec(5.6, .98), sec(5.66, .92)], M['paint'])
+for s in (-1, 1):
+    pr.box('Band', (.012, 10.0, 1.24), (s * 1.262, .28, 1.95), M['pillar'])   # dark glass band with lit panes inside it
+    for k in range(7):
+        if s < 0 and k in (0, 4): continue
+        pr.bbox('Pane', (.014, 1.28, 1.0), (s * 1.268, -4.1 + k * 1.45, 1.98), M['buswin'], .006); pr.box('Sash', (.02, 1.28, .03), (s * 1.27, -4.1 + k * 1.45, 2.22), M['pillar'])
+    pr.box('Skirt', (.02, 10.8, .2), (s * 1.255, 0, .47), M['trim']); pr.box('Stripe', (.014, 10.9, .1), (s * 1.263, 0, 1.12), M['white'])
+    pr.box('MirrorArm', (.4, .05, .05), (s * 1.4, -5.55, 2.6), M['trim']); pr.bbox('Mirror', (.1, .16, .42), (s * 1.6, -5.58, 2.36), M['trim'], .03)
+    pr.bbox('Head', (.4, .06, .18), (s * .84, -5.655, .78), M['head'], .03); pr.box('DRL', (.42, .03, .03), (s * .84, -5.66, .64), M['drl'])
+    pr.bbox('Tail', (.18, .06, .5), (s * 1.0, 5.65, 1.15), M['tail'], .03); pr.box('Ind', (.16, .05, .12), (s * 1.0, 5.65, 1.52), M['ind'])
+    for yy in (-3.5, 3.2): pr.cyl('Arch', .6, .5, (s * 1.02, yy, .52), M['seam'], seg=18, rot=(0, math.pi / 2, 0)); pr.alloy(s * 1.12, yy, .5, .3)
+for yy in (-4.75, 1.7):   # folding doors on the kerb side
+    for d_ in (-.3, .3): pr.bbox('Door', (.03, .56, 2.15), (-1.27, yy + d_, 1.5), M['glass'], .01); pr.box('DoorFrame', (.035, .04, 2.2), (-1.275, yy + d_ * 2.05, 1.5), M['chrome'])
+pr.bbox('Windshield', (2.1, .05, 1.35), (0, -5.655, 1.85), M['visor'], .02); pr.box('WindPost', (.04, .06, 1.35), (0, -5.66, 1.85), M['pillar'])
+pr.box('DestBox', (1.9, .05, .34), (0, -5.655, 2.76), M['pillar']); pr.box('Dest', (1.6, .06, .22), (0, -5.665, 2.76), M['busled']); pr.box('SideDest', (.03, 1.1, .2), (-1.275, -3.0, 2.68), M['busled'])
+pr.box('RearWin', (1.8, .04, .8), (0, 5.655, 2.25), M['buswin']); pr.box('RearNo', (.7, .05, .22), (0, 5.66, 2.82), M['busled']); pr.box('RearAd', (1.7, .04, .62), (0, 5.66, 1.35), M['ad'])
+for k in range(5): pr.box('Vent', (1.3, .03, .03), (0, 5.665, .66 + k * .06), M['pillar'])
+for yy, L in ((-2.6, 2.3), (2.2, 2.8)):
+    pr.bbox('RoofPod', (1.7, L, .28), (0, yy, 3.16), M['acbody'], .08)
+    for k in range(3): pr.cyl('RoofFan', .28, .03, (0, yy - L * .3 + k * L * .3, 3.31), M['fan'], seg=16)
+for yy in (-4.6, -.2, 4.6): pr.bbox('Hatch', (.8, .7, .08), (0, yy, 3.07), M['white'], .03)
+pr.box('Plate', (.52, .02, .11), (0, 5.67, .5), M['plate']); pr.box('Plate', (.52, .02, .11), (0, -5.67, .5), M['plate'])
+
+# --- people: rounded bodies with clothes, joints and faces ---
+def torso_hi(p, shirt):
+    p.body('Hips', [(-.07, .1, .085, 0), (-.03, .148, .105, 0), (.05, .152, .108, 0), (.12, .143, .1, 0)], M['pants'])
+    p.body('Jacket', [(.045, .164, .12, 0), (.055, .17, .126, 0), (.12, .158, .118, 0), (.22, .16, .115, 0), (.36, .184, .126, 0), (.47, .198, .124, .004), (.54, .188, .108, .008), (.585, .13, .085, .01), (.61, .075, .066, .012)], shirt)
+    p.body('Collar', [(.585, .078, .07, .008), (.635, .068, .062, .012), (.64, .06, .054, .012)], shirt, seg=12)
+    p.box('Zip', (.012, .006, .42), (0, -.124, .33), M['zip'], rot=(-.012, 0, 0))
+    for s in (-1, 1): p.box('Pocket', (.07, .006, .012), (s * .09, -.113, .17), M['shirtD'], rot=(0, s * .5, 0))
+def head_hi(p):
+    p.body('Neck', [(-.03, .054, .052, .01), (.07, .048, .05, .004)], M['skin'], seg=10)
+    p.body('Head', [(.052, .03, .032, -.03), (.062, .05, .058, -.018), (.095, .07, .082, -.008), (.14, .079, .094, 0), (.19, .083, .1, .003), (.235, .078, .096, .006), (.275, .058, .074, .01), (.298, .025, .034, .012)], M['skin'], seg=14)
+    for s in (-1, 1): p.ico('Ear', .02, (s * .083, .008, .165), M['skin'], sub=1, squash=(.45, .8, 1.2)); p.box('Eye', (.02, .006, .008), (s * .032, -.0935, .18), M['eye']); p.box('Brow', (.03, .006, .005), (s * .033, -.094, .2), M['eye'])
+    p.prism('Nose', [(-.092, .185), (-.118, .145), (-.09, .14)], .03, .014, M['skin']); p.box('Mouth', (.034, .005, .005), (0, -.0885, .112), M['shirtD'])
+    p.body('Hair', [(.15, .083, .05, .055), (.18, .088, .078, .032), (.21, .089, .101, .008), (.25, .083, .101, .007), (.285, .064, .08, .01), (.308, .028, .036, .012)], M['hair'], seg=14)
+    p.box('Fringe', (.12, .03, .03), (0, -.083, .243), M['hair'], rot=(.4, 0, 0))
+def leg_hi(p):
+    p.body('Leg', [(.03, .07, .085, 0), (-.08, .083, .092, 0), (-.25, .073, .08, -.004), (-.43, .06, .066, -.012), (-.5, .058, .064, -.008), (-.65, .057, .066, .006), (-.8, .053, .06, .004), (-.835, .058, .068, .002)], M['pants'], seg=12)
+    p.body('Shoe', [(-.92, .046, .13, -.045), (-.9, .05, .136, -.045), (-.87, .046, .11, -.03), (-.835, .04, .056, 0), (-.8, .038, .045, 0)], M['shoe'], seg=12); p.body('Sole', [(-.932, .05, .138, -.045), (-.912, .052, .14, -.045)], M['sole'], seg=12)
+def arm_hi(p, shirt):
+    p.body('Sleeve', [(.045, .035, .04, 0), (.02, .06, .062, 0), (-.06, .06, .062, 0), (-.18, .052, .054, .004), (-.28, .047, .05, .008), (-.4, .044, .045, -.004), (-.5, .04, .041, -.018), (-.53, .043, .044, -.022)], shirt, seg=10)
+    p.body('Hand', [(-.525, .024, .03, -.022), (-.56, .026, .042, -.026), (-.6, .022, .04, -.032), (-.645, .014, .026, -.04)], M['skin'], seg=8); p.box('Thumb', (.018, .022, .05), (0, -.066, -.568), M['skin'], rot=(-.4, 0, 0))
+pr = Prop('Person_Torso'); torso_hi(pr, M['shirt'])
+pr = Prop('Person_Head'); head_hi(pr)
+pr = Prop('Person_Leg'); leg_hi(pr)
+pr = Prop('Person_Arm'); arm_hi(pr, M['shirt'])
+# outfit parts that give every suspect his own silhouette (torso parts: origin = hip joint, head parts: origin = neck)
+pr = Prop('Wear_Hood')         # windbreaker hood hanging behind the neck, white chest and sleeve bands
+pr.body('Hood', [(.5, .1, .03, .12), (.56, .13, .06, .1), (.62, .12, .065, .075), (.66, .085, .05, .055)], M['shirt'], seg=12)
+pr.body('Stripe', [(.355, .1865, .1285, 0), (.4, .1925, .1285, .001)], M['white']); pr.body('Stripe', [(.3, .1775, .1235, 0), (.32, .18, .125, 0)], M['white'])
+pr = Prop('Wear_Vest')         # rider jacket panels: reflective bands, dark shoulders
+for z_ in (.16, .3): pr.body('Refl', [(z_, .172 + z_ * .05, .1275, 0), (z_ + .035, .173 + z_ * .055, .1285, 0)], M['refl'])
+for s in (-1, 1): pr.bbox('Pad', (.11, .15, .06), (s * .155, .008, .55), M['trim'], .025, rot=(0, s * .5, 0))
+pr = Prop('Wear_CoatSkirt')    # long designer coat, belt
+pr.body('Skirt', [(.1, .164, .122, 0), (-.05, .19, .145, 0), (-.3, .215, .18, .01), (-.48, .232, .2, .015), (-.5, .222, .19, .015)], M['shirt'], seg=18); pr.body('Belt', [(.095, .167, .126, 0), (.14, .166, .125, 0)], M['trim']); pr.box('Buckle', (.05, .012, .045), (0, -.128, .117), M['chrome'])
+pr = Prop('Wear_LongHair')
+pr.body('Hair', [(-.17, .07, .024, .1), (-.1, .1, .038, .098), (.02, .1, .045, .082), (.12, .096, .062, .055), (.2, .097, .088, .024), (.26, .09, .102, .01), (.3, .066, .078, .01), (.322, .02, .03, .01)], M['jianH'])
+pr = Prop('Wear_BucketHat')
+pr.body('Crown', [(.24, .1, .115, .006), (.3, .092, .106, .008), (.335, .07, .082, .01), (.34, .02, .03, .01)], M['canvasT'], seg=16); pr.body('Brim', [(.205, .155, .17, .004), (.21, .158, .173, .004), (.25, .1, .115, .006)], M['canvasT'], seg=16)
+pr = Prop('Wear_HardHat')
+pr.body('Shell', [(.225, .108, .125, .004), (.27, .106, .122, .006), (.315, .08, .092, .008), (.338, .03, .036, .01)], M['hatY'], seg=16); pr.body('Brim', [(.22, .118, .145, -.01), (.232, .118, .145, -.01)], M['hatY'], seg=16); pr.box('Ridge', (.026, .19, .02), (0, .008, .335), M['hatY'])
+pr.body('Lamp', [(.262, .022, .012, -.128), (.3, .022, .012, -.122)], M['drl'], seg=8)
+pr = Prop('Wear_Straps')       # overall straps and a tool belt
+for s in (-1, 1): pr.strut('Strap', (s * .07, -.128, .2), (s * .09, -.09, .575), .035, .008, M['trim']); pr.strut('Strap', (s * .07, .128, .2), (s * .09, .115, .56), .035, .008, M['trim'])
+pr.body('ToolBelt', [(.07, .174, .13, 0), (.115, .17, .128, 0)], M['bag']); pr.bbox('Pouch', (.05, .09, .12), (.18, 0, .05), M['bag'], .015)
+pr = Prop('Wear_Helmet')
+pr.body('Shell', [(.06, .09, .105, .01), (.1, .112, .13, .004), (.18, .122, .142, .004), (.25, .113, .13, .008), (.31, .075, .085, .01), (.33, .025, .03, .01)], M['helmet'], seg=18); pr.bbox('Visor', (.19, .05, .1), (0, -.122, .185), M['visor'], .02, seg=2); pr.box('HelmStripe', (.03, .2, .01), (0, .01, .328), M['white'])
+pr = Prop('Wear_PoliceCap')
+pr.body('Crown', [(.215, .092, .108, .006), (.25, .098, .114, .004), (.29, .118, .134, .002), (.31, .105, .12, .004)], M['navy'], seg=18); pr.body('Band', [(.215, .0935, .1095, .006), (.24, .0975, .1135, .005)], M['white'], seg=18); pr.bbox('Peak', (.14, .08, .012), (0, -.135, .218), M['pillar'], .005, rot=(.35, 0, 0)); pr.box('Badge', (.035, .008, .035), (0, -.127, .267), M['zip'])
+pr = Prop('Wear_PoliceVest')
+pr.body('Vest', [(.12, .17, .13, 0), (.36, .194, .138, 0), (.5, .19, .13, .004), (.53, .17, .115, .008)], M['navy']); pr.body('Hi', [(.24, .183, .1375, 0), (.29, .189, .14, 0)], M['refl']); pr.box('Radio', (.045, .03, .08), (.1, -.145, .42), M['trim'])
+
+# --- street furniture seen up close ---
+pr = Prop('StreetLamp')        # arm reaches toward +X (the road)
+pr.bbox('Base', (.42, .42, .16), (0, 0, .08), M['concrete'], .04); pr.cyl('Shoe', .15, .7, (0, 0, .5), M['steel'], seg=8, r2=.11); pr.box('Hatch', (.02, .11, .26), (-.135, 0, .52), M['steelL'])
+pr.tubeline('Pole', [(0, 0, .3), (0, 0, 6.6), (.05, 0, 7.4), (.28, 0, 7.95), (.75, 0, 8.18), (1.5, 0, 8.24)], [.1, .072, .066, .056, .05, .046], M['steel'], seg=7)
+pr.bbox('Head', (.9, .32, .12), (1.95, 0, 8.2), M['steel'], .05); pr.box('Lens', (.72, .24, .03), (1.97, 0, 8.13), M['lamp'])
+pr.box('Banner', (.02, .55, 1.4), (0, .36, 4.6), M['pstripe']); pr.box('BannerArm', (.03, .6, .03), (0, .33, 5.32), M['steelL']); pr.box('BannerArm', (.03, .6, .03), (0, .33, 3.88), M['steelL'])
+
+pr = Prop('TrafficLight')      # stands on the right curb, arm over the lanes (+X), lenses face +Y (oncoming)
+pr.bbox('Base', (.5, .5, .14), (0, 0, .07), M['concrete'], .04)
+pr.tubeline('Pole', [(0, 0, .1), (0, 0, 5.2), (.12, 0, 5.7), (.5, 0, 5.92), (1.2, 0, 5.98), (5.3, 0, 6.0)], [.14, .115, .11, .1, .09, .06], M['steelL'], seg=8)
+pr.bbox('Back', (1.56, .05, .62), (4.6, -.02, 5.62), M['pillar'], .02); pr.bbox('Housing', (1.36, .24, .42), (4.6, .06, 5.62), M['steel'], .06)
+for k, key_ in enumerate(('sigR', 'sigA', 'sigG')):
+    x_ = 4.18 + k * .42; pr.cyl('Lens' + key_, .135, .04, (x_, .19, 5.62), M[key_], seg=18, rot=(math.pi / 2, 0, 0))
+    pr.rings('Hood', [[(x_ + math.cos(a_) * .16, y_, 5.62 + math.sin(a_) * .16) for a_ in [math.radians(-15 + g * 210 / 6) for g in range(7)]] + [(x_ + math.cos(a_) * .147, y_, 5.62 + math.sin(a_) * .147) for a_ in [math.radians(195 - g * 210 / 6) for g in range(7)]] for y_ in (.17, .4)], M['pillar'])
+pr.bbox('PedBox', (.32, .2, .62), (0, .2, 2.72), M['steel'], .04); pr.box('PedLens', (.22, .03, .22), (0, .31, 2.86), M['sigR']); pr.box('PedLensG', (.22, .03, .22), (0, .31, 2.58), M['sigG'])
+pr.bbox('Button', (.12, .09, .2), (0, .17, 1.15), M['tack'], .02); pr.box('Cabinet', (.36, .26, .6), (0, -.22, 1.5), M['steelL'])
+pr.bbox('NameSign', (1.5, .04, .34), (2.1, .06, 5.62), M['route'], .02)
+
+pr = Prop('Tree')              # ginkgo-like street tree: forked trunk, layered irregular crowns
+pr.tubeline('Trunk', [(0, 0, 0), (.03, .02, 1.2), (-.03, .03, 2.4), (.02, 0, 3.6), (.05, .05, 4.8)], [.17, .13, .115, .08, .035], M['bark'], seg=6)
+for a_, z0, L in ((.4, 2.2, 1.3), (2.6, 2.5, 1.25), (4.5, 2.35, 1.3), (1.5, 3.1, 1.0)): pr.tubeline('Branch', [(0, 0, z0), (math.cos(a_) * L * .5, math.sin(a_) * L * .5, z0 + .55), (math.cos(a_) * L, math.sin(a_) * L, z0 + 1.35)], [.06, .045, .02], M['bark'], seg=4)
+def crown(r, loc, sq):
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=2, radius=r)
+    for v in bm.verts: v.co = Vector((v.co.x, v.co.y, v.co.z * sq)) * random.uniform(.84, 1.13)
+    o = obj_from_bm(pr._nm('Leaves'), bm, M['leaf'], pr.root, pr.c, loc)
+    for q in o.data.polygons: q.use_smooth = False   # leaf clumps keep their facets
+for r, loc, sq in ((1.15, (0, 0, 5.1), .85), (.95, (.95, .4, 3.9), .75), (.95, (-.95, .5, 4.0), .75), (.95, (-.25, -1.05, 3.85), .75), (.75, (.5, .8, 4.75), .8), (.7, (-.5, -.4, 5.75), .8)): crown(r, loc, sq)
+pr.bbox('Grate', (1.4, 1.4, .05), (0, 0, .025), M['steel'], .015)
+for a_ in range(3): pr.strut('Stake', (math.cos(a_ * 2.1) * .5, math.sin(a_ * 2.1) * .5, 0), (math.cos(a_ * 2.1) * .13, math.sin(a_ * 2.1) * .13, 1.5), .05, .05, M['wood'])
+
+pr = Prop('VendingMachine')    # front faces +X
+pr.bbox('Body', (.75, .95, 1.88), (0, 0, .95), M['vend'], .04); pr.bbox('Window', (.03, .82, .98), (.375, 0, 1.3), M['pillar'], .01)
+for r in range(3):
+    pr.box('ShelfLight', (.012, .76, .025), (.392, 0, 1.095 + r * .31), M['vendF'])
+    for k in range(7): pr.cyl('Can', .036, .16, (.385, -.32 + k * .107, 1.19 + r * .31), M[('cone', 'route', 'scoot', 'vendF', 'railY')[(k * 3 + r) % 5]], seg=8)
+pr.bbox('Panel', (.02, .3, .26), (.38, .2, .66), M['steelL'], .01); pr.box('Slot', (.03, .55, .16), (.375, -.08, .32), M['pillar']); pr.box('Brand', (.012, .7, .1), (.382, 0, 1.83), M['ad'])
+
+# --- operator tools in the world: what the player sees when a tool is active ---
+pr = Prop('Drone')             # police net drone, belly light
+pr.bbox('Body', (.34, .5, .14), (0, 0, 0), M['droneB'], .05, seg=2); pr.ico('Gimbal', .075, (0, -.2, -.1), M['visor'], sub=2); pr.bbox('NetPod', (.2, .24, .12), (0, .06, -.12), M['hatY'], .03)
+for sx in (-1, 1):
+    for sy in (-1, 1):
+        pr.strut('Arm', (sx * .1, sy * .14, .02), (sx * .46, sy * .42, .06), .04, .03, M['droneB']); pr.cyl('Motor', .045, .08, (sx * .46, sy * .42, .08), M['droneB'], seg=10); pr.cyl('Rotor', .27, .008, (sx * .46, sy * .42, .13), M['rotor'], seg=18); pr.ico('NavLight', .035, (sx * .46, sy * .42, .02), M['droneL'] if sy < 0 else M['red'], sub=1)
+    pr.tubeline('Skid', [(sx * .2, -.22, -.24), (sx * .2, .22, -.24)], .012, M['droneB'], seg=5); pr.strut('SkidLeg', (sx * .1, 0, -.05), (sx * .2, 0, -.24), .02, .02, M['droneB'])
+pr = Prop('SpikeStrip')        # laid across the lanes (along X)
+for k in range(24): pr.box('Link', (.27, .2, .03), (-3.3 + k * .287, 0, .02), M['pillar'] if k % 2 else M['tack'], rot=(0, 0, .18 if k % 2 else -.18)); pr.cyl('Spike', .016, .12, (-3.3 + k * .287, .04, .09), M['spike'], seg=5, r2=.001); pr.cyl('Spike', .016, .12, (-3.2 + k * .287, -.05, .09), M['spike'], seg=5, r2=.001)
+for x_ in (-3.6, 3.6): pr.cyl('Beacon', .08, .1, (x_, 0, .06), M['closed'], seg=12)
+pr = Prop('MetroShutter')      # drops over the open end (-Y) of P_MetroEntrance while a station is closed
+for k in range(15): pr.box('Slat', (2.62, .05, .135), (0, -2.78, .08 + k * .155), M['shut'], rot=(.18, 0, 0))
+pr.bbox('Sign', (1.7, .05, .46), (0, -2.86, 1.45), M['closed'], .03); pr.box('SignBar', (1.15, .06, .1), (0, -2.87, 1.45), M['white'])
+
 # ---------------- save + export ----------------
 os.makedirs(OUT, exist_ok=True)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'street_bundle.blend'))
@@ -416,4 +640,8 @@ bpy.ops.export_scene.gltf(filepath=glb, export_format='GLB', export_yup=True, ex
 with open(glb, 'rb') as fh:
     json.dump({'format': 'glb-base64', 'source': 'street_bundle.blend', 'glb': base64.b64encode(fh.read()).decode()},
               open(os.path.join(OUT, 'street.json'), 'w'))
+for r_ in sorted((o for o in bpy.data.objects if o.name.startswith('P_')), key=lambda o: o.name):
+    n_ = 0
+    for o in r_.children: o.data.calc_loop_triangles(); n_ += len(o.data.loop_triangles)
+    print(f'{r_.name:22}{n_:6} tris')
 print('props:', [c.name for c in bpy.data.collections], 'objects:', len(bpy.data.objects), 'glb bytes:', os.path.getsize(glb))
