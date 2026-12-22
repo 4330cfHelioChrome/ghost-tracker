@@ -80,7 +80,17 @@ A catch is graded **S/A/B/C/D** against the suspect's par time (x1.15 on OPERATO
 
 **Baek Doyun's doubles** wander the blocks around him. Point at a white coat to zoom in (6x on his case) and look for the red case. Tagging a double counts as a wrong tag; he takes the coat off, and a new one turns up out of sight 25-40 s later. A patrol that passes a double stops for 5 s to check him, and about a third of the citizen tips point at a double. Gait Scan puts a light over the real one for 10 s.
 
-Other controls: **1-6** open a laptop app, **Esc** / right-click to lean back or cancel, **H** to turn hints on or off, **P** to pause.
+Other controls: **1-6** open a laptop app, **Esc** / right-click to lean back or cancel, **H** to turn hints on or off, **M** to mute, **P** to pause.
+
+## Sound
+
+All sound is synthesised in the browser with the **Web Audio API** (built into every modern browser), so there are no audio files and no library to install. Browsers block sound until the first click or key press; after that it starts by itself.
+
+- **Music** follows the hunt: calm on the menu, a slow pulse while he is lost, a faster beat for 14 s after a fix, and a driving track in a pursuit.
+- **Cameras have ears**: on the CCTV app you hear the street, the traffic near that camera and the sirens of nearby patrols, left or right.
+- **Radio**: each speaker has a voice of their own. It is walkie-talkie mumble, not words; read the subtitles.
+- **Warnings**: a heartbeat grows as TRACE passes about 75, and separate sounds mark a fix, a wrong tag, a pursuit, a lost trail and a trace.
+- **Settings**: the speaker button (bottom left) opens MASTER, MUSIC and EFFECTS sliders. **M** mutes. The browser remembers them.
 
 ## Performance
 
@@ -99,6 +109,7 @@ js/sim.js                  game simulation: city graph, suspect AI, police, pede
 js/laptop.js               GHOST_OS: multi-app laptop UI (map, CCTV, traffic, metro, ops, intel) drawn to the screen canvas
 js/guide.js                the hunt tracker: which step you are in and what to try next
 js/tutorial.js             the training case: Han Sol's route, the nine lessons and when each one is done
+js/audio.js                all sound: music, ambience and effects, synthesised with the Web Audio API
 js/debrief.js              end screen: map replay of the chase and the grade bar
 js/city3d.js               low-poly 3D city rendered from each hacked camera (streets, crowds, cars, neon, police)
 js/props.js                canvas textures for the case file paper and the walkie-talkie LCD
@@ -109,7 +120,7 @@ assets/room.glb            glTF export of the bundle
 assets/room.json           the same GLB as base64 inside JSON (what the web page loads)
 assets/street_bundle.blend / street.glb / street.json   the street kit, same three formats
 assets/favicon.svg         favicon (ghost with a CCTV lens eye); favicon-32.png and apple-touch-icon.png are PNG copies
-scripts/check.mjs          headless smoke test: runs every suspect/difficulty with all tools, plays the training case at three speeds, validates room.json and street.json
+scripts/check.mjs          headless smoke test: runs every suspect/difficulty with all tools, plays the training case at three speeds, checks the music score and effect names, validates room.json and street.json
 .github/workflows/pages.yml  CI: syntax + smoke test, then deploys to GitHub Pages
 ```
 
@@ -164,6 +175,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **Sound.** Rain on the cafe window, street and traffic noise through each camera, music that follows the hunt, radio voices, a sound for every tool and prop, and a sound panel with three sliders and a mute key (**M**). See [Sound](#sound).
 - **People and cars.** Knees and elbows bend, and steps follow walking speed. Passers-by now differ in build, hair, jackets, coats, skirts, hats, masks and bags; some check a phone or hold an umbrella. New vehicles: delivery truck, van, city car and delivery rider. Wheels roll and show their alloy rims (they used to be hidden behind a black disc). Doyun's case now hangs from his hand, and street light no longer washes over shoes and tyres.
 - **Buildings.** All 154 houses had their walls facing inwards, so cameras looked through the front and saw the back wall from inside. They now face the street. Shops are real rooms behind glass (shelves, counters, guests), with raised signboards, pillars and street doors for the upper floors. Houses differ in paint and window pattern, tall ones step back near the top, and concrete fins, columns and pilasters add relief. CAM-29 no longer hangs inside a house.
 - **New suspect: Baek Doyun.** Body doubles in the same white coat, a red briefcase that gives him away in the zoom, the Gait Scan counter, a new `Wear_Case` model, and a CI check for the doubles. The suspect cards are now a 4-column grid and the training case is the last card.
