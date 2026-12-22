@@ -744,9 +744,16 @@ export function createCity(kitRoot) {
   const sPerson = new THREE.Group(); sPerson.add(sTorso, sHead, ...sLegs, ...sArms);
   const sMats = []; sPerson.traverse(m => { if (m.isMesh) { if (m.name === 'Shirt_Tint') sMats.push(m.material); if (m.name === 'Pants_Tint') m.material.color.set(0x1c2330); if (m.name === 'Skin_Tint') m.material.color.set(0xd9b08c); if (m.name === 'Hair_Tint') m.material.color.set(0x141210) } });
   // each suspect dresses differently, so the silhouette gives him away as much as the colour
-  const WEAR = { woojin: [['Wear_Hood', 0]], minjun: [['Wear_Vest', 0], ['Wear_Helmet', 1]], jian: [['Wear_CoatSkirt', 0], ['Wear_LongHair', 1]], choi: [['Wear_BucketHat', 1], ['Person_Bag', 0]], taesik: [], changsu: [['Wear_Straps', 0], ['Wear_HardHat', 1]] };
+  const WEAR = { woojin: [['Wear_Hood', 0]], minjun: [['Wear_Vest', 0], ['Wear_Helmet', 1]], jian: [['Wear_CoatSkirt', 0], ['Wear_LongHair', 1]], doyun: [['Wear_CoatSkirt', 0]], choi: [['Wear_BucketHat', 1], ['Person_Bag', 0]], taesik: [], changsu: [['Wear_Straps', 0], ['Wear_HardHat', 1]] };
   const wear = Object.fromEntries(Object.entries(WEAR).map(([id, list]) => [id, list.map(([k, head]) => { const g = part(k, 0, head ? 1.52 : .92); g.visible = false; g.traverse(m => { if (m.isMesh && m.name === 'Shirt_Tint') sMats.push(m.material) }); sPerson.add(g); return g })]));
+  const redCase = part('Wear_Case', .3, 0); redCase.visible = false; sPerson.add(redCase);
   sPerson.scale.setScalar(.96);
+  // his doubles: the same outfit without the red case. A double who was caught turns grey
+  const doubles = [0, 1, 2].map(() => {
+    const g = new THREE.Group(), dress = { Shirt_Tint: 0xffffff, Pants_Tint: 0x1c2330, Skin_Tint: 0xd9b08c, Hair_Tint: 0x141210 }, P = (k, x, y) => { const o = clone(kit(k), dress); o.position.set(x, y, 0); g.add(o); return o };
+    P('Person_Torso', 0, .92); P('Person_Head', 0, 1.52); const skirt = P('Wear_CoatSkirt', 0, .92), legs = [P('Person_Leg', -.09, .92), P('Person_Leg', .09, .92)], arms = [P('Person_Arm', -.21, 1.46), P('Person_Arm', .21, 1.46)], shirts = [];
+    g.traverse(m => { if (m.isMesh && m.name === 'Shirt_Tint') shirts.push(m.material) }); g.scale.setScalar(.96); g.visible = false; scene.add(g); return { g, skirt, legs, arms, shirts, pos: null };
+  });
   const scooter = clone(kit('Scooter')), sCar = clone(kit('Car_Sedan'));
   sCar.traverse(m => { if (m.isMesh && m.name === 'Paint_Tint') sMats.push(m.material) });
   const ring = new THREE.Mesh(new THREE.TorusGeometry(.7, .06, 6, 16).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff2bd6 })); ring.position.y = 2.4;
@@ -881,14 +888,24 @@ export function createCity(kitRoot) {
       suspect.position.set(mv.x + (f ? f.rx * lat : 0), car || type === 'alley' || v.mounted ? .03 : .16, mv.y + (f ? f.rz * lat : 0)); suspect.rotation.y = suspect.userData.yaw || 0;
       for (const id in wear) for (const g of wear[id]) g.visible = id === G.P.id && !G.disguised();
       sPerson.position.set(0, 0, 0); sPerson.rotation.set(0, 0, 0); sPerson.visible = !car; sCar.visible = car; scooter.visible = !car && v.mounted;
-      sp.shirt.set(G.disguised() ? 0x8a8090 : G.P.color); for (const m of sMats) m.color.copy(sp.shirt);
+      sp.shirt.set(G.disguised() ? 0x8a8090 : G.P.color); if (G.P.doubles) sp.shirt.multiplyScalar(1.5);   // white has to read as white under street lamps
+      for (const m of sMats) m.color.copy(sp.shirt);
       const moving = mv.e && G.now >= v.wait && G.now >= v.stun && !v.mounted, sw = moving ? Math.sin(time * 10) * .75 : 0;
       sLegs.forEach((l, k) => { l.rotation.x = k ? -sw : sw }); sArms.forEach((a, k) => { a.rotation.x = k ? sw * .8 : -sw * .8 });
       sPerson.position.y = v.mounted ? .2 : 0;
+      redCase.visible = !!G.P.doubles; redCase.position.y = 0; if (redCase.visible) sArms[1].rotation.x = 0;   // the carrying arm hangs still
       ring.visible = beam.visible = v.scan > G.now; ring.position.y = 2.3 + Math.sin(time * 4) * .12;
       if (stage3) poseArrest(G, f, type, car);
       suspectPos = { x: suspect.position.x, z: suspect.position.z, y: car ? .9 : 1.1 };
     } else suspectPos = null;
+    doubles.forEach((D, i) => {
+      const d = G.doubles[i], g = D.g; D.pos = null; g.visible = !!d && !stage3 && seen(d.mv.x, d.mv.y, 260); if (!g.visible) return;
+      const mv = d.mv, f = mv.e ? edgeFrame(mv.e, mv.from, mv.to, 0) : null, type = mv.e ? mv.e.type : 'alley', lat = !f ? 0 : type === 'alley' ? .6 : ROAD_W[type] / 2 + 3.4; if (f) g.rotation.y = f.yaw;
+      g.position.set(mv.x + (f ? f.rx * lat : 0), type === 'alley' ? .03 : .16, mv.y + (f ? f.rz * lat : 0));
+      D.skirt.visible = !d.exposed; for (const m of D.shirts) m.color.set(d.exposed ? 0x59616b : G.P.color).multiplyScalar(d.exposed ? 1 : 1.5);
+      const sw = mv.e && G.now >= d.wait ? Math.sin(time * 10 + i * 2) * .75 : 0; D.legs.forEach((l, k) => { l.rotation.x = k ? -sw : sw }); D.arms.forEach((a, k) => { a.rotation.x = k ? sw * .8 : -sw * .8 });
+      D.pos = { x: g.position.x, z: g.position.z, y: 1.1, d: !d.exposed };
+    });
     rainMat.uniforms.uT.value = time; waterMat.uniforms.uT.value = time; reflMat.uniforms.uT.value = time;
     for (const b of boats) {   // loop along the river between the city edges
       const span = 1300, u = ((time * 4.5 * b.dir + b.off) % span + span) % span, x = -150 + u, z = riverY(x) + b.lane, z2 = riverY(x + b.dir) + b.lane;
@@ -906,6 +923,7 @@ export function createCity(kitRoot) {
     Object.assign(shot, { x: S.x + rx * out, z: S.z + rz * out, ax, az, sx: rx * sgn, sz: rz * sgn });
     scooter.visible = false; sPerson.visible = true;
     if (car) { sPerson.position.set(-1.9, 0, .6); }   // out of the car, on its left
+    redCase.position.y = -.14;   // set down on the pavement
     sArms.forEach((a, k) => { a.rotation.set(-2.75, 0, k ? .35 : -.35) }); sLegs.forEach(l => { l.rotation.x = 0 });
     officers.forEach((o, k) => { o.visible = true; const back = 2.9 + k * .5, sd = (k ? 1.25 : -1.25) + (car ? 1.9 : 0); o.position.set(S.x - ax * back + rx * sd, S.y, S.z - az * back + rz * sd); const tx = S.x + (car ? rx * 1.9 : 0) - o.position.x, tz = S.z + (car ? rz * 1.9 : 0) - o.position.z; o.rotation.y = Math.atan2(tx, tz) });
     const c = cops[(G.result.by || 1) - 1], toRoad = off && !car ? off - 2.2 : 0;
@@ -953,8 +971,8 @@ export function createCity(kitRoot) {
   // pick the person/car under a feed click (fx, fy in 0..1). Generous radius: feeds are small on a laptop.
   function pickAt(node, fx, fy) {
     poseCam(node); const cands = [];
-    const add = (p, kind) => { v3.set(p.x, p.y, p.z).project(cam); if (v3.z > 1 || v3.z < -1) return; const dx = ((v3.x + 1) / 2 - fx) * 1024, dy = ((1 - v3.y) / 2 - fy) * 576, d = Math.hypot(dx, dy); const dist = cam.position.distanceTo(sv.set(p.x, p.y, p.z)); cands.push({ kind, d, dist }) };
-    pedPos.forEach(p => add(p, 'npc')); carPos.forEach(p => add(p, 'npc')); if (suspectPos) add(suspectPos, 'v');
+    const add = (p, kind, i) => { v3.set(p.x, p.y, p.z).project(cam); if (v3.z > 1 || v3.z < -1) return; const dx = ((v3.x + 1) / 2 - fx) * 1024, dy = ((1 - v3.y) / 2 - fy) * 576, d = Math.hypot(dx, dy); const dist = cam.position.distanceTo(sv.set(p.x, p.y, p.z)); cands.push({ kind, d, dist, i }) };
+    pedPos.forEach(p => add(p, 'npc')); carPos.forEach(p => add(p, 'npc')); doubles.forEach((D, i) => { if (D.pos) add(D.pos, D.pos.d ? 'd' : 'npc', i) }); if (suspectPos) add(suspectPos, 'v');
     const ok = cands.filter(c => c.d < Math.max(14, 520 / c.dist)).sort((a, b) => a.d - b.d);
     return ok[0] || null;
   }
