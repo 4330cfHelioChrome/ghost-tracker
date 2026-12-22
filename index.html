@@ -32,6 +32,10 @@ html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'Rajdhan
 #hud #clock{color:var(--amber);font-size:20px;margin-left:8px}
 #back{position:absolute;left:24px;bottom:22px;z-index:4;background:var(--panel);border:1px solid var(--line);color:var(--cyan);font-family:'Share Tech Mono',monospace;font-size:14px;padding:6px 12px;cursor:pointer}
 #back:hover{background:rgba(170,185,200,.15)}
+#snd{position:absolute;left:24px;bottom:62px;z-index:12;width:38px;height:32px;padding:5px;background:var(--panel);border:1px solid var(--line);cursor:pointer}#back.hide~#snd{bottom:22px}
+#snd svg{width:100%;height:100%;fill:none;stroke:var(--cyan);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#snd .x,#snd.off .w{display:none}#snd.off .x{display:inline}#snd.off svg{stroke:var(--red)}#snd:hover{background:rgba(170,185,200,.15)}
+#sndBox{position:absolute;left:70px;bottom:22px;z-index:12;width:210px;padding:12px 14px;background:rgba(16,19,23,.97);border:1px solid var(--line);font-family:'Share Tech Mono',monospace;font-size:13px;color:var(--dim)}
+#sndBox label{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}#sndBox input{width:120px;accent-color:var(--cyan)}#sndMute{width:100%;background:none;border:1px solid var(--line);color:var(--cyan);font:inherit;padding:6px;cursor:pointer}
 #tip{position:fixed;z-index:6;pointer-events:none;background:var(--panel);border:1px solid var(--cyan);color:var(--cyan);font-family:'Share Tech Mono',monospace;font-size:13px;padding:3px 9px;display:none}
 #subs{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);z-index:3;max-width:min(760px,92vw);background:rgba(3,8,14,.82);border-left:3px solid var(--blue);padding:7px 14px;font-family:'Share Tech Mono',monospace;font-size:15px;line-height:1.35;opacity:0;transition:opacity .25s;pointer-events:none}
 #subs.on{opacity:1}
@@ -117,6 +121,8 @@ html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'Rajdhan
 <div id="stage">
   <div id="hud"><div id="brand">GHOST<b>_</b>TRACKER</div><div class="row2">CASE <span id="case">---</span><span id="clock">--:--</span></div></div>
   <button id="back" class="hide">◀ ESC</button>
+  <button id="snd" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="w" d="M16 9c1.6 1.6 1.6 4.4 0 6M18.5 6.5c3 3 3 8 0 11"/><path class="x" d="M16 9l6 6M22 9l-6 6"/></svg></button>
+  <div id="sndBox" class="hide"><label>MASTER<input type="range" data-v="master" min="0" max="100"></label><label>MUSIC<input type="range" data-v="music" min="0" max="100"></label><label>EFFECTS<input type="range" data-v="effects" min="0" max="100"></label><button id="sndMute"></button></div>
   <div id="subs"></div>
   <div id="toast"></div>
   <div id="coach" class="hide"><div class="hd"><span id="coachN"></span><span id="coachT"></span><button id="coachExit">EXIT</button></div><div id="coachDo"></div><div id="coachWhy"></div><div class="bar"><div id="coachBar"></div></div></div>
@@ -134,7 +140,7 @@ html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'Rajdhan
     <div class="btnrow"><span class="mono" style="color:var(--dim)">DIFFICULTY</span>
       <button class="btn" data-d="0">ROOKIE</button><button class="btn sel" data-d="1">OPERATOR</button><button class="btn" data-d="2">GHOST</button></div>
     <button class="btn go" id="startBtn">START OPERATION</button>
-    <div class="keys"><b>SPACE</b> laptop · <b>1-6</b> laptop apps · <b>R</b> radio · <b>C</b> coffee · <b>F</b> case file · <b>ESC</b> back · <b>H</b> hints · <b>P</b> pause</div>
+    <div class="keys"><b>SPACE</b> laptop · <b>1-6</b> laptop apps · <b>R</b> radio · <b>C</b> coffee · <b>F</b> case file · <b>ESC</b> back · <b>H</b> hints · <b>M</b> sound · <b>P</b> pause</div>
   </div>
   <div class="ov hide" id="end">
     <h1 id="endTitle"></h1>
