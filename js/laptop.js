@@ -348,7 +348,7 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
     if (big) {   // digital zoom: follows the cursor, or stays on him after a tag
       const lk = st.lock && st.lock.node === f.node && G.now - st.lock.t < 4.5 && eye.track && eye.track(f.node), over = hov(x, y, w, h - 30);
       if (lk || over) {
-        const zw = 330, zh = 186, zx = (lk ? lk.x : (st.px - x) / w) > .62 ? x + 12 : x + w - zw - 12, zy = y + fs + 24; st.zoom = { node: f.node, cx: lk ? lk.x : (st.px - x) / w, cy: lk ? lk.y : (st.py - y) / h, rect: [zx, zy, zw, zh], k: lk ? Math.max(3.2, Math.min(9, .34 / lk.h)) : 3.6 };
+        const zw = 330, zh = 186, zx = (lk ? lk.x : (st.px - x) / w) > .62 ? x + 12 : x + w - zw - 12, zy = y + fs + 24; st.zoom = { node: f.node, cx: lk ? lk.x : (st.px - x) / w, cy: lk ? lk.y : (st.py - y) / h, rect: [zx, zy, zw, zh], k: lk ? Math.max(3.2, Math.min(9, .34 / lk.h)) : G.P.doubles ? 6 : 3.6 };
         g.clearRect(zx, zy, zw, zh); g.strokeStyle = lk ? UI.green : 'rgba(211,217,222,.8)'; g.lineWidth = 2; g.strokeRect(zx, zy, zw, zh); g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(zx, zy + zh - 22, zw, 22); g.fillStyle = lk ? UI.green : '#d3d9de'; g.font = '13px ' + MONO; g.textAlign = 'left'; g.fillText((lk ? 'TRACKING ' + G.P.name.toUpperCase() : 'ZOOM') + ' · ' + st.zoom.k.toFixed(1) + 'x', zx + 8, zy + zh - 7);
       }
     }
@@ -357,7 +357,7 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
     if (fl) {
       const u = G.now - fl.t; g.fillStyle = fl.ok ? UI.green : UI.red; g.textAlign = 'center';
       if (!fl.ok && fl.fx != null) { const cx = x + fl.fx * w, cy = y + fl.fy * h, r = (big ? 24 : 12) * (1 + Math.max(0, .15 - u) * 5); g.strokeStyle = UI.red; g.lineWidth = 5; g.beginPath(); g.moveTo(cx - r, cy - r); g.lineTo(cx + r, cy + r); g.moveTo(cx + r, cy - r); g.lineTo(cx - r, cy + r); g.stroke() }
-      const label = fl.ok ? 'TAG CONFIRMED · PATROLS ON THE WAY' : 'CIVILIAN · NO MATCH', fz = big ? 28 : 15; g.font = `700 ${fz}px ${SANS}`; const lw = g.measureText(label).width + 30, ly = y + h - fz - (big ? 60 : 34); g.globalAlpha = .9; g.fillRect(x + w / 2 - lw / 2, ly, lw, fz + 14); g.globalAlpha = 1; g.fillStyle = '#0b0e10'; g.fillText(label, x + w / 2, ly + fz + 3);
+      const label = fl.ok ? 'TAG CONFIRMED · PATROLS ON THE WAY' : fl.kind === 'd' ? 'DOUBLE · NO RED CASE' : 'CIVILIAN · NO MATCH', fz = big ? 28 : 15; g.font = `700 ${fz}px ${SANS}`; const lw = g.measureText(label).width + 30, ly = y + h - fz - (big ? 60 : 34); g.globalAlpha = .9; g.fillRect(x + w / 2 - lw / 2, ly, lw, fz + 14); g.globalAlpha = 1; g.fillStyle = '#0b0e10'; g.fillText(label, x + w / 2, ly + fz + 3);
     }
   }
   function appCctv(G) {
@@ -396,7 +396,7 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
       else { panel(x, y2, tw, th); g.fillStyle = '#3a4a56'; g.font = '14px ' + MONO; g.textAlign = 'center'; g.fillText('EMPTY SLOT', x + tw / 2, y2 + th / 2 + 5) }
     }
     const by = AY + fh + 12 + th + 12; panel(fx, by, fw, AY + AH - by, 'TAG LOG');
-    const tagLog = G.log.filter(l => /Tag confirmed|civilian/i.test(l.msg)).slice(0, 2);
+    const tagLog = G.log.filter(l => /Tag confirmed|civilian|his doubles/i.test(l.msg)).slice(0, 2);
     g.font = '15px ' + MONO; g.textAlign = 'left';
     tagLog.forEach((l, i) => { g.fillStyle = /civilian/i.test(l.msg) ? UI.amber : UI.green; g.fillText('[' + fmt(l.t) + '] ' + l.msg.slice(0, 110), fx + 14, by + 46 + i * 22) });
     if (!tagLog.length) { g.fillStyle = UI.dim; g.fillText('No tags yet. Wrong tags cost 8 bandwidth.', fx + 14, by + 46) }
@@ -475,7 +475,7 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
       for (let r = 60; r < 260; r += 50) { g.strokeStyle = `rgba(169,154,192,${.35 - r / 900})`; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, r + (G.now * 30) % 50, 0, 7); g.stroke() }
       glyph('ops', cx, cy, UI.mag);
       button(cx - 200, cy + 150, 400, 70, G.charges > 0 ? 'DEPLOY ' + C.name : 'NO CHARGES LEFT', () => onAction({ type: 'counter' }), { col: UI.mag, size: 28, cost: C.cost, disabled: G.charges <= 0 || G.energy < C.cost });
-      g.fillStyle = UI.dim; g.font = '15px ' + MONO; g.textAlign = 'center'; g.fillText(C.key === 'lock' ? 'Every shared scooter in the city refuses to unlock for 25s.' : 'Works citywide. Use it when he goes dark.', cx, cy + 260);
+      g.fillStyle = UI.dim; g.font = '15px ' + MONO; g.textAlign = 'center'; g.fillText(C.key === 'lock' ? 'Every shared scooter in the city refuses to unlock for 25s.' : G.P.doubles ? 'Use it when you see white coats on a feed and cannot tell which is him.' : 'Works citywide. Use it when he goes dark.', cx, cy + 260);
     }
   }
   function appIntel(G) {
@@ -554,7 +554,7 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
   return {
     canvas: cv, draw, pointer, click, setApp, get app() { return st.app },
     feedRects: () => st.feeds, get zoom() { return st.zoom },
-    flash: (node, ok, t, fx, fy) => { st.flash = { node, ok, t, fx, fy }; if (ok) st.lock = { node, t } },
+    flash: (node, ok, t, fx, fy, kind) => { st.flash = { node, ok, t, fx, fy, kind }; if (ok) st.lock = { node, t } },
     startShot: node => { st.shot = { node, t: clockS() } }, endShot: () => { st.shot = null }, get shot() { return st.shot && { node: st.shot.node, u: clockS() - st.shot.t } },
     reset: () => { st.app = 'cctv'; st.main = null; st.seenLog = 0; st.lastOpened = null; st.shot = st.lock = st.flash = st.adv = st.prev = null; st.routeT = st.advT = -1; st.floats = []; st.ghostE = 100; st.ghostT = 0 }
   };
