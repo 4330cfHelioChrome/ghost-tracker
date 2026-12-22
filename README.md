@@ -164,6 +164,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **People and cars.** Knees and elbows bend, and steps follow walking speed. Passers-by now differ in build, hair, jackets, coats, skirts, hats, masks and bags; some check a phone or hold an umbrella. New vehicles: delivery truck, van, city car and delivery rider. Wheels roll and show their alloy rims (they used to be hidden behind a black disc). Doyun's case now hangs from his hand, and street light no longer washes over shoes and tyres.
 - **Buildings.** All 154 houses had their walls facing inwards, so cameras looked through the front and saw the back wall from inside. They now face the street. Shops are real rooms behind glass (shelves, counters, guests), with raised signboards, pillars and street doors for the upper floors. Houses differ in paint and window pattern, tall ones step back near the top, and concrete fins, columns and pilasters add relief. CAM-29 no longer hangs inside a house.
 - **New suspect: Baek Doyun.** Body doubles in the same white coat, a red briefcase that gives him away in the zoom, the Gait Scan counter, a new `Wear_Case` model, and a CI check for the doubles. The suspect cards are now a 4-column grid and the training case is the last card.
 - **Training case.** Nine guided lessons with a scripted suspect, a lesson card, a pointer that shows him if you do not find him, and a closing list of what changes in a real case.
