@@ -122,7 +122,10 @@ export const VILLAINS = [
     counter: { key: 'spike', name: 'SPIKE STRIP', cost: 35, desc: 'Road node: stops car 4s', node: true } },
   { id: 'changsu', par: 200, name: 'Park Changsu', age: 61, tag: 'UNDERGROUND', color: '#b6ff4d', start: [1, 3], look: 'Lime work overalls',
     trait: 'Moves through sewers and construction tunnels.', mode: 'foot', tun: true, stars: 2,
-    counter: { key: 'scan', name: 'THERMAL SAT', cost: 35, desc: 'Locate him underground 10s', node: false } }
+    counter: { key: 'scan', name: 'THERMAL SAT', cost: 35, desc: 'Locate him underground 10s', node: false } },
+  { id: 'doyun', par: 180, name: 'Baek Doyun', age: 41, tag: 'BODY DOUBLES', color: '#f2eee2', start: [6, 1], look: 'White long coat, red case',
+    trait: 'Three doubles wear his coat. Only he carries the red case.', mode: 'foot', doubles: 3, stars: 3,
+    counter: { key: 'scan', name: 'GAIT SCAN', cost: 35, desc: 'Mark the real one 10s', node: false } }
 ];
 // spd: suspect speed, regen: bandwidth/s, pol: patrol speed, spot: metres at which a patrol recognises him
 export const DIFFS = [{ n: 'ROOKIE', spd: .85, regen: 4.2, pol: 1, spot: 40 }, { n: 'OPERATOR', spd: 1, regen: 3.4, pol: .92, spot: 34 }, { n: 'GHOST', spd: 1.18, regen: 2.8, pol: .85, spot: 28 }];
@@ -147,7 +150,7 @@ export function createGame(vIndex, dIndex, hooks) {
     charges: 2, coffee: 3, radioArmed: false, later: [], stats: { hacks: 0, tags: 0, miss: 0, traces: 0, dispatch: 0, tools: 0, chases: 0, breaks: 0 }, chase: null, trail: [], events: [], recT: 0, tapT: 50 + Math.random() * 20, lastKnown: null, tips: [], tipT: 18, spotT: 0, result: null,
     trace: 0, traceLock: 0, traceWarn: false, lockSeen: {},
     v: { mv: mover(startAt()), mounted: false, mountedUntil: 0, mountLock: 0, disguise: 0, scan: 0, stun: 0, wait: 0, goal: null, alert: 0, fleeing: false, sprint: 0, duck: 0 },
-    police: [], npcs: [] };
+    police: [], npcs: [], doubles: [] };
   function startAt() {   // one or two hops away from where he was reported, on streets he can use
     let n = sn; const ok = e => P.mode === 'car' ? (e.type === 'road' || e.type === 'hwy') : (e.type === 'road' || e.type === 'alley');
     for (let k = 1 + Math.floor(Math.random() * 2); k > 0; k--) { const o = adj[n].filter(a => ok(a.e) && !nodes[a.to].ex); if (o.length) n = o[Math.floor(Math.random() * o.length)].to }
@@ -169,6 +172,35 @@ export function createGame(vIndex, dIndex, hooks) {
     const fwd = Math.random() < .5;
     G.npcs.push({ car, e, from: fwd ? e.a : e.b, to: fwd ? e.b : e.a, t: Math.random(), x: 0, y: 0,
       spd: car ? (e.type === 'hwy' ? 24 : 11) + Math.random() * 5 : 2.5 + Math.random() * 3.5, col: NPC_COLS[i % NPC_COLS.length], side: (Math.random() - .5) * (car ? 5 : 9), wait: 0 });
+  }
+  // paid doubles: same coat, same walk, no red case. They wander the blocks around him
+  for (let i = 0; i < (P.doubles || 0); i++) { G.doubles.push({ i, mv: mover(sn), wait: 0, exposed: false, back: 0 }); placeDouble(G.doubles[i], 200) }
+  function placeDouble(d, r) {
+    const v = G.v.mv, c = nodes.filter(n => !n.ex && adj[n.id].some(a => onFoot(a.e)) && Math.hypot(n.x - v.x, n.y - v.y) < r && Math.hypot(n.x - v.x, n.y - v.y) > 40 && !G.feeds.some(f => camSees(nodes[f.node], n.x, n.y)));
+    if (!c.length) return false; d.mv = mover(c[Math.floor(Math.random() * c.length)].id); d.exposed = false; d.wait = 0; return true;
+  }
+  function onFoot(e) { return e.type === 'road' || e.type === 'alley' }
+  // a double who is caught takes the coat off and walks on as nobody. Another one turns up later, out of sight
+  function expose(d) { d.exposed = true; d.back = G.now + 25 + Math.random() * 15 }
+  function updDoubles(dt) {
+    for (const d of G.doubles) {
+      const mv = d.mv, v = G.v.mv;
+      if (d.exposed && G.now > d.back && !G.feeds.some(f => camSees(nodes[f.node], mv.x, mv.y))) placeDouble(d, 260);
+      if (G.now < d.wait) continue;
+      if (!mv.e) {   // drifts along with him, never straight back
+        const o = adj[mv.from].filter(a => onFoot(a.e) && !nodes[a.to].ex), far = Math.hypot(mv.x - v.x, mv.y - v.y) > 220;
+        if (!o.length) continue;
+        const pick = far ? o.reduce((a, b) => Math.hypot(nodes[a.to].x - v.x, nodes[a.to].y - v.y) < Math.hypot(nodes[b.to].x - v.x, nodes[b.to].y - v.y) ? a : b) : (o.filter(a => a.to !== d.prev).length ? o.filter(a => a.to !== d.prev) : o)[Math.floor(Math.random() * Math.max(1, o.filter(a => a.to !== d.prev).length))];
+        d.prev = mv.from; mv.e = pick.e; mv.to = pick.to; mv.t = 0;
+      }
+      mv.t += BASE * D.spd * dt / mv.e.len; const A = nodes[mv.from], B = nodes[mv.to], t = Math.min(1, mv.t);
+      mv.x = A.x + (B.x - A.x) * t; mv.y = A.y + (B.y - A.y) * t;
+      if (mv.t >= 1) { mv.from = mv.to; mv.e = null; if (Math.random() < .2) d.wait = G.now + 1 + Math.random() * 2 }
+      // a patrol passing by has to check him, which costs it a few seconds
+      if (!d.exposed) for (const p of G.police) if (G.now > p.stun && !(G.chase && G.chase.p === p) && Math.hypot(p.mv.x - mv.x, p.mv.y - mv.y) < D.spot * .8) {
+        expose(d); p.stun = G.now + 5; mark('double', mv.x, mv.y, 'DOUBLE'); say('P' + p.id, 'Stopped a man in a white coat near ' + area(mv.x, mv.y) + '. No red case. It is a double.', 'w'); break;
+      }
+    }
   }
   // free opening intel: the nearest camera already has him in view
   // the report is a minute old: he has already moved a block or two, so the free feed may or may not show him
@@ -336,8 +368,10 @@ export function createGame(vIndex, dIndex, hooks) {
       say('HQ', 'Tag confirmed on ' + nodes[f.node].camId + '. Patrols are moving to ' + place(nodes[G.lastKnown.node]) + '.', 'b');
       hooks && hooks.onTag && hooks.onTag(true);
     } else {
+      const dbl = hit && hit.kind === 'd' ? G.doubles[hit.i] : null; if (dbl) expose(dbl);
       mark('miss', nodes[f.node].x, nodes[f.node].y, 'WRONG'); G.stats.miss++; G.energy = Math.max(0, G.energy - 8); addTrace(TRACE.miss);
-      say('HQ', 'Negative, that is a civilian. Facial match failed. Do not waste our bandwidth.', 'w');
+      if (dbl) say('HQ', 'That is one of his doubles. He is taking the coat off. The real one carries a red case.', 'w');
+      else say('HQ', 'Negative, that is a civilian. Facial match failed. Do not waste our bandwidth.', 'w');
       hooks && hooks.onTag && hooks.onTag(false);
     }
   };
@@ -357,7 +391,7 @@ export function createGame(vIndex, dIndex, hooks) {
       if (C.key === 'scan') {
         G.v.scan = G.now + 10;
         if (G.underground() || G.v.disguise > G.now) { const v = G.v.mv; setKnown(v.x, v.y, 'scan'); say('HQ', C.name + ' hit: subject located near ' + area(v.x, v.y) + '. Updating patrols.', 'b') }
-        else say('HQ', C.name + ' running for 10s. Subject is above ground with his normal look: check the feeds.', 'c');
+        else say('HQ', C.name + (P.doubles ? ' running for 10s. The real one has a light over his head on every feed.' : ' running for 10s. Subject is above ground with his normal look: check the feeds.'), 'c');
       }
       if (C.key === 'spike') { G.spikes.push({ node: node.id, until: G.now + 30 }); say('P-UNIT', 'Spike strip laid at ' + place(node) + '.', 'c') }
       return true;
@@ -435,7 +469,7 @@ export function createGame(vIndex, dIndex, hooks) {
     if (G.now >= G.recT) { G.recT = G.now + .5; rec() }
     if (G.drive) G.drive(dt); else updVillain(dt);   // the training case walks him along a fixed route
     if (!G.running) return;
-    updPolice(dt); updNpcs(dt);
+    updPolice(dt); updNpcs(dt); updDoubles(dt);
     const v = G.v.mv, under = G.underground();
     // police eyes
     if (!under && !G.chase && G.now > G.spotT) {
@@ -448,7 +482,8 @@ export function createGame(vIndex, dIndex, hooks) {
       G.tipT = 22 + Math.random() * 8;
       const cold = !G.lastKnown || G.now - G.lastKnown.t > 15;
       if (cold && !under) {
-        const ang = Math.random() * 6.28, off = 40 + Math.random() * 50, tx = v.x + Math.cos(ang) * off, ty = v.y + Math.sin(ang) * off;
+        const ang = Math.random() * 6.28, off = 40 + Math.random() * 50, dz = G.doubles.filter(d => !d.exposed), who = dz.length && Math.random() < .35 ? dz[Math.floor(Math.random() * dz.length)].mv : v;   // witnesses cannot tell the doubles apart
+        const tx = who.x + Math.cos(ang) * off, ty = who.y + Math.sin(ang) * off;
         G.tips.push({ x: tx, y: ty, r: 110, t: G.now });
         say('CITIZEN', 'I think I saw the guy from the news... ' + (G.disguised() ? 'someone acting nervous' : P.look.toLowerCase()) + ', somewhere around ' + title(district(tx, ty)) + '.', 'w');
       }
