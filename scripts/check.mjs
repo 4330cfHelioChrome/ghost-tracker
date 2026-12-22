@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import * as S from '../js/sim.js';
 import { TRAINING, createTraining } from '../js/tutorial.js';
 import { advise } from '../js/guide.js';
+import { notesFor, BPM } from '../js/audio.js';
 
 const hooks = { toast() {}, onRadio() {}, onTag() {}, onEnd() {} };
 let failures = 0;
@@ -47,6 +48,13 @@ for (const wait of [0.5, 4, 15]) for (let k = 0; k < 10; k++) {
     if (!G.result || !G.result.win) throw new Error('stuck at lesson ' + (coach.index + 1));
     if (!k) console.log(`ok   training, ${wait}s per lesson: caught at ${G.now.toFixed(1)}s, ${unseen} tries without a view`);
   } catch (e) { failures++; console.error(`FAIL training (${wait}s): ${e.stack}`) }
+}
+// sound: every bar of the score is playable, and every effect the game asks for exists
+{
+  let n = 0, wrong = 0; for (const st of Object.keys(BPM)) for (let i = 0; i < 128; i++) for (const e of notesFor(st, i)) { n++; if (!Number.isFinite(e.note) || !(e.vol > 0 && e.vol <= 1) || !(e.len > 0)) wrong++ }
+  const src = f => readFileSync(new URL('../js/' + f, import.meta.url), 'utf8'), audio = src('audio.js'), have = new Set([...audio.slice(audio.indexOf('const SFX = {')).matchAll(/^    (\w+)\(t/gm)].map(m => m[1]));
+  const asked = [...(src('main.js') + audio).matchAll(/(?:audio|A)\.play\(([^)]*)/g)].flatMap(m => [...m[1].split(' : ').join('? ').matchAll(/(?:^|\? )'(\w+)'/g)].map(q => q[1])).concat(['hack', 'lights', 'shutter', 'drone', 'lockall', 'spike', 'scan', 'ok', 'deny']);
+  const missing = asked.filter(k => !have.has(k)); if (wrong || missing.length || !n) { failures++; console.error('FAIL sound: ' + wrong + ' bad notes, missing effects: ' + missing) } else console.log(`ok   sound (${n} notes, ${have.size} effects)`);
 }
 for (const f of ['room.json', 'street.json']) {
   const model = JSON.parse(readFileSync(new URL('../assets/' + f, import.meta.url)));
