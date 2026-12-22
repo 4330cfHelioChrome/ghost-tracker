@@ -231,7 +231,7 @@ function makeKit(root) {
 }
 function fixMat(src) {
   if (/^Sig/.test(src.name)) return new THREE.MeshBasicMaterial({ color: 0xffffff, name: src.name });   // signal lenses: colour set per instance
-  const m = new THREE.MeshStandardMaterial({ name: src.name, color: src.color, roughness: src.roughness, metalness: src.metalness, flatShading: true, emissive: src.emissive, emissiveIntensity: src.emissiveIntensity });
+  const m = new THREE.MeshStandardMaterial({ name: src.name, color: src.color, roughness: src.roughness, metalness: src.metalness, emissive: src.emissive, emissiveIntensity: src.emissiveIntensity });
   if (/_Tint$/.test(src.name)) m.color.set(0xffffff);
   if (/Glass/.test(src.name)) { m.envMapIntensity = 1.6 }
   return m;
@@ -596,7 +596,7 @@ export function createCity(kitRoot) {
   const lampI = new Inst(scene, kit('StreetLamp'), 400), poleI = new Inst(scene, kit('UtilityPole'), 400), treeI = new Inst(scene, kit('Tree'), 600);
   const sigI = new Inst(scene, kit('TrafficLight'), 200, true), stopI = new Inst(scene, kit('BusStop'), 40), vendI = new Inst(scene, kit('VendingMachine'), 120, false, true);   // signals change colour every frame
   const trashI = new Inst(scene, kit('TrashBags'), 300, false, true), bollI = new Inst(scene, kit('Bollard'), 600, false, true), coneI = new Inst(scene, kit('TrafficCone'), 120, false, true), barI = new Inst(scene, kit('Barricade'), 60, false, true), holeI = new Inst(scene, kit('Manhole'), 300, false, true);
-  const parked = { sedan: new Inst(scene, kit('Car_Sedan'), 160), suv: new Inst(scene, kit('Car_SUV'), 80), scoot: new Inst(scene, kit('Scooter'), 60, false, true) };
+  const parked = { scoot: new Inst(scene, kit('Scooter'), 60, false, true) }, parkedCars = [];   // parked cars are drawn with the traffic, so they share its detail levels
   const pools = [], signals = [], wires = [];
   const railI = new Inst(scene, kit('GuardRail'), 1400, false, true), tentI = new Inst(scene, kit('Pojangmacha'), 40), tableI = new Inst(scene, kit('TableSet'), 160, false, true), plantI = new Inst(scene, kit('Planter'), 300, false, true);
   const aframeI = new Inst(scene, kit('AFrameSign'), 200, false, true), bikeI = new Inst(scene, kit('DeliveryBike'), 120, false, true), cctvI = new Inst(scene, kit('CCTVPole'), 60), metroI = new Inst(scene, kit('MetroEntrance'), 12);
@@ -638,7 +638,7 @@ export function createCity(kitRoot) {
       for (let d = ra + 3; d < L - rb - 5; d += 6.2) if (R() < .32) {
         const side = R() < .5 ? 1 : -1, t = at(s, side, w / 2 + 1.35, d), flip = R() < .5 ? 0 : Math.PI, m = place(t.x, 0, t.z, Math.atan2(s.dx, s.dz) + flip);
         if (R() < .12) { parked.scoot.add(m); continue }
-        const I = R() < .3 ? parked.suv : parked.sedan, id = I.add(m); I.tint(id, 'Paint_Tint', col.set(pick(CAR_COL)));
+        const kind = R() < .3 ? 'suv' : 'sedan'; parkedCars.push({ kind, m: m.clone(), x: m.elements[12], z: m.elements[14], c: new THREE.Color(pick(CAR_COL)) });
       }
       if (R() < .22) { const t = at(s, 1, w / 2 + 1.6, ra + 3 + R() * (len - 6)); if (clear(t.x, t.z, 5)) { tentI.add(place(t.x, 0, t.z, t.yaw)); tentGlow.push([t.x, t.z]) } }
       if (R() < .4) { const t = at(s, -1, w / 2 + 3.3, ra + R() * len); const id = vendI.add(place(t.x, 0, t.z, t.yaw)); vendI.tint(id, 'VendBody_Tint', col.set(pick([0xc8202a, 0x1f5fd0, 0xe8e8e8]))) }
@@ -665,10 +665,12 @@ export function createCity(kitRoot) {
     const b = camBasis(n), [px, pz] = n.camPos;   // mast stands just behind and outside its own lens
     cctvI.add(place(px + b.r[0] * .3 - b.f[0] * 1.6, .16, pz + b.r[1] * .3 - b.f[1] * 1.6, Math.atan2(b.f[0], b.f[1])));
   }
+  const shutters = [];
   // Seoul metro entrances on the sidewalk next to each station junction
   for (const n of nodes) if (n.st) {
     const s = segs.find(q => (q.A === n || q.Bn === n) && q.e.type === 'road'); if (!s) continue;
     const d = s.A === n ? s.ra + 11 : s.L - s.rb - 11, t = at(s, 1, s.w / 2 + 3.4, d); metroI.add(place(t.x, .16, t.z, t.yaw));
+    const sh = clone(kit('MetroShutter')); sh.position.set(t.x, .16, t.z); sh.rotation.y = t.yaw; sh.visible = false; scene.add(sh); shutters.push({ node: n.id, g: sh, k: 0 });
     pools.push([t.x, t.z, .7]);
   }
   // Han River park: lamps and benches along the walking path, trees on the land side
@@ -721,11 +723,17 @@ export function createCity(kitRoot) {
 
   /* ---- moving traffic and pedestrians (instanced, fed from the simulation) ---- */
   const MAXC = 120, MAXP = 460;
-  const cars = { sedan: new Inst(scene, kit('Car_Sedan'), MAXC, true), suv: new Inst(scene, kit('Car_SUV'), MAXC, true), taxi: new Inst(scene, kit('Car_Taxi'), 40, true), bus: new Inst(scene, kit('Bus'), 20, true) };
+  // two detail levels: full models near an open camera, light ones in the distance
+  let NEAR_CAR = 75, NEAR_PED = 60, smallDist = SMALL_DIST;
+  const setDetail = k => { NEAR_CAR = 75 * k; NEAR_PED = 60 * k; smallDist = SMALL_DIST * k };   // quality levels pull the switch distance in
+  const two = (name, hi, lo) => ({ hi: new Inst(scene, kit(name), hi, true), lo: new Inst(scene, kit(name + '_Lo'), lo, true) });
+  const cars = { sedan: two('Car_Sedan', 60, 260), suv: two('Car_SUV', 40, 160), taxi: two('Car_Taxi', 20, 40), bus: { hi: new Inst(scene, kit('Bus'), 20, true) } };
   const beamM = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTex('rgba(255,250,235,.32)', 'rgba(255,240,210,.08)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), MAXC + 10);
   const tailM = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTex('rgba(255,40,50,.6)', 'rgba(255,20,30,.15)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), MAXC + 10);
   for (const m of [beamM, tailM]) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m) }
-  const ppl = { torso: new Inst(scene, kit('Person_Torso'), MAXP, true), head: new Inst(scene, kit('Person_Head'), MAXP, true), leg: new Inst(scene, kit('Person_Leg'), MAXP * 2, true), arm: new Inst(scene, kit('Person_Arm'), MAXP * 2, true), bag: new Inst(scene, kit('Person_Bag'), MAXP, true), umb: new Inst(scene, kit('Umbrella'), MAXP, true) };
+  const body = (sfx, max) => ({ torso: new Inst(scene, kit('Person_Torso' + sfx), max, true), head: new Inst(scene, kit('Person_Head' + sfx), max, true), leg: new Inst(scene, kit('Person_Leg' + sfx), max * 2, true), arm: new Inst(scene, kit('Person_Arm' + sfx), max * 2, true) });
+  const ppl = { hi: body('', 130), lo: body('_Lo', MAXP) }, extra = { bag: new Inst(scene, kit('Person_Bag'), MAXP, true), umb: new Inst(scene, kit('Umbrella'), MAXP, true) };
+  const pools2 = [...Object.values(cars).flatMap(c => Object.values(c)), ...Object.values(ppl.hi), ...Object.values(ppl.lo), ...Object.values(extra)];
   const looks = [];
   for (let i = 0; i < 600; i++) { const r = seeded(i * 31 + 5); looks.push({ skin: SKIN[Math.floor(r() * SKIN.length)], hair: HAIR[Math.floor(r() * HAIR.length)], pants: PANTS[Math.floor(r() * PANTS.length)], scale: .9 + r() * .12, phase: r() * 6.28, bag: r() < .3, umb: r() < .3 ? UMB[Math.floor(r() * UMB.length)] : 0, car: r(), carCol: CAR_COL[Math.floor(r() * CAR_COL.length)], lat: r() }) }
 
@@ -733,15 +741,32 @@ export function createCity(kitRoot) {
   const suspect = new THREE.Group(), sp = { shirt: new THREE.Color(), pants: 0x1c2330 };
   const part = (name, x, y) => { const g = clone(kit(name)); g.position.set(x, y, 0); return g };
   const sTorso = part('Person_Torso', 0, .92), sHead = part('Person_Head', 0, 1.52), sLegs = [part('Person_Leg', -.09, .92), part('Person_Leg', .09, .92)], sArms = [part('Person_Arm', -.21, 1.46), part('Person_Arm', .21, 1.46)];
-  const sPerson = new THREE.Group(); sPerson.add(sTorso, sHead, ...sLegs, ...sArms, part('Person_Bag', 0, .92));
+  const sPerson = new THREE.Group(); sPerson.add(sTorso, sHead, ...sLegs, ...sArms);
   const sMats = []; sPerson.traverse(m => { if (m.isMesh) { if (m.name === 'Shirt_Tint') sMats.push(m.material); if (m.name === 'Pants_Tint') m.material.color.set(0x1c2330); if (m.name === 'Skin_Tint') m.material.color.set(0xd9b08c); if (m.name === 'Hair_Tint') m.material.color.set(0x141210) } });
+  // each suspect dresses differently, so the silhouette gives him away as much as the colour
+  const WEAR = { woojin: [['Wear_Hood', 0]], minjun: [['Wear_Vest', 0], ['Wear_Helmet', 1]], jian: [['Wear_CoatSkirt', 0], ['Wear_LongHair', 1]], choi: [['Wear_BucketHat', 1], ['Person_Bag', 0]], taesik: [], changsu: [['Wear_Straps', 0], ['Wear_HardHat', 1]] };
+  const wear = Object.fromEntries(Object.entries(WEAR).map(([id, list]) => [id, list.map(([k, head]) => { const g = part(k, 0, head ? 1.52 : .92); g.visible = false; g.traverse(m => { if (m.isMesh && m.name === 'Shirt_Tint') sMats.push(m.material) }); sPerson.add(g); return g })]));
   sPerson.scale.setScalar(.96);
   const scooter = clone(kit('Scooter')), sCar = clone(kit('Car_Sedan'));
   sCar.traverse(m => { if (m.isMesh && m.name === 'Paint_Tint') sMats.push(m.material) });
   const ring = new THREE.Mesh(new THREE.TorusGeometry(.7, .06, 6, 16).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff2bd6 })); ring.position.y = 2.4;
-  suspect.add(sPerson, scooter, sCar, ring); scene.add(suspect);
+  // scan marker: a light column over the ring, visible above traffic
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(.55, .7, 9, 20, 1, true).translate(0, 4.5, 0), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, vertexShader: 'varying float h; void main(){ h = position.y / 9.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'varying float h; void main(){ gl_FragColor = vec4(vec3(.5, .1, .42) * (1. - h) * (1. - h), 1.); }' }));
+  suspect.add(sPerson, scooter, sCar, ring, beam); scene.add(suspect);
   const cops = [0, 1, 2].map(() => { const g = clone(kit('Car_Police')); g.userData = { red: g.getObjectByName('PoliceRed'), blue: g.getObjectByName('PoliceBlue'), yaw: 0 }; scene.add(g); return g });
   const copGlow = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: gTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), 3); copGlow.frustumCulled = false; scene.add(copGlow);
+
+  // two officers for the arrest shot
+  const officers = [0, 1].map(() => {
+    const g = new THREE.Group(), dress = { Shirt_Tint: 0x2c4468, Pants_Tint: 0x10151f, Skin_Tint: 0xd9b08c, Hair_Tint: 0x141210 }, P = (k, x, y) => { const o = clone(kit(k), dress); o.position.set(x, y, 0); g.add(o); return o };
+    P('Person_Torso', 0, .92); P('Person_Head', 0, 1.52); P('Wear_PoliceCap', 0, 1.52); P('Wear_PoliceVest', 0, .92);
+    const legs = [P('Person_Leg', -.1, .92), P('Person_Leg', .1, .92)], arms = [P('Person_Arm', -.21, 1.46), P('Person_Arm', .21, 1.46)];
+    legs[0].rotation.x = .22; legs[1].rotation.x = -.2; arms[0].rotation.set(-1.45, 0, .22); arms[1].rotation.set(-1.45, 0, -.22); g.visible = false; scene.add(g); return g;
+  });
+  // the operator's tools as real objects: net drones, spike strips, station shutters
+  const drones = [0, 1, 2, 3, 4, 5].map(k => { const g = clone(kit('Drone')); g.scale.setScalar(2.2); g.visible = false; scene.add(g);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(4.5, 14, 24, 1, true).translate(0, -7, 0), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, vertexShader: 'varying float h; void main(){ h = -position.y / 14.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'varying float h; void main(){ gl_FragColor = vec4(vec3(.03, .09, .12) * (1. - h), 1.); }' })); cone.scale.setScalar(.45); g.add(cone); return g });
+  const strips = [0, 1].map(() => { const g = clone(kit('SpikeStrip')); g.visible = false; scene.add(g); return g });
 
   /* ---- Han River tour boats: slow, lit, with a warm smear on the water ---- */
   const boats = [0, 1].map(k => { const g = clone(kit('CruiseBoat')); g.position.y = -1.3; scene.add(g);
@@ -786,39 +811,42 @@ export function createCity(kitRoot) {
   function update(G, time, active) {
     pedPos.length = 0; carPos.length = 0;
     const eyes = (active || []).map(n => n.camPos || [n.x, n.y]), seen = (x, z, r) => !eyes.length || eyes.some(e => (e[0] - x) * (e[0] - x) + (e[1] - z) * (e[1] - z) < r * r);
-    for (const I of [...Object.values(cars), ...Object.values(ppl)]) I.n = 0;
+    for (const I of pools2) I.n = 0;
+    const near = (x, z) => { let b = eyes.length ? 1e9 : 0; for (const e of eyes) b = Math.min(b, (e[0] - x) * (e[0] - x) + (e[1] - z) * (e[1] - z)); return b }, stage3 = G.result && G.result.win ? suspect.position : null, onStage = (x, z) => stage3 && Math.hypot(x - stage3.x, z - stage3.z) < 13;
+    const drawCar = (kind, m, x, z, c) => { const set = cars[kind]; let I = set.lo && near(x, z) > NEAR_CAR * NEAR_CAR ? set.lo : set.hi, id = I.add(m); if (id < 0 && set.lo && I === set.hi) { I = set.lo; id = I.add(m) } I.tint(id, 'Paint_Tint', c); return id };
+    for (const p of parkedCars) if (seen(p.x, p.z, 420) && !onStage(p.x, p.z)) drawCar(p.kind, p.m, p.x, p.z, p.c);
     const dt = lastT == null ? 0 : Math.min(.25, Math.max(0, time - lastT)); lastT = time;
     let bn = 0;
     for (let i = 0; i < G.npcs.length; i++) {
       const n = G.npcs[i], f = edgeFrame(n.e, n.from, n.to, Math.min(1, n.t)), L = looks[i % looks.length];
       if (n.car) {
         const lane = n.e.type === 'hwy' ? (n.side > 0 ? 5.2 : 1.9) : 2.5, S = glide(i, f.x + f.rx * lane, f.z + f.rz * lane, f.yaw, n.spd * 1.4 + 6, dt), x = S.x, z = S.z, yaw = S.yaw;
-        if (!seen(x, z, 420)) continue;
-        const kind = L.car < .07 ? 'bus' : L.car < .2 ? 'taxi' : L.car < .45 ? 'suv' : 'sedan', I = cars[kind];
+        if (!seen(x, z, 420) || onStage(x, z)) continue;
+        const kind = L.car < .07 ? 'bus' : L.car < .2 ? 'taxi' : L.car < .45 ? 'suv' : 'sedan';
         q.setFromAxisAngle(Y, yaw); base.compose(v3.set(x, .03, z), q, sv.set(1, 1, 1));
-        const id = I.add(base); if (id < 0) continue;
-        I.tint(id, 'Paint_Tint', col.set(kind === 'bus' ? (L.lat < .5 ? 0x2f6fd8 : 0x3aa655) : kind === 'taxi' ? (L.lat < .6 ? 0xf08a24 : 0xd8dce0) : L.carCol));
+        if (drawCar(kind, base, x, z, col.set(kind === 'bus' ? (L.lat < .5 ? 0x2f6fd8 : 0x3aa655) : kind === 'taxi' ? (L.lat < .6 ? 0xf08a24 : 0xd8dce0) : L.carCol)) < 0) continue;
         const len = kind === 'bus' ? 5.6 : 2.3;
         if (bn < MAXC + 10) { glowAt(beamM, bn, x, z, yaw, 3.4, 9, len + 4.6); glowAt(tailM, bn, x, z, yaw, 2.6, 2.2, -len - .8); bn++ }
         carPos.push({ x, z, y: .9 });
       } else {
-        const ped = ppl.torso.n; if (ped >= MAXP) continue;
+        if (pedPos.length >= MAXP) continue;
         const off = n.e.type === 'alley' ? n.side * .3 : (n.side > 0 ? 1 : -1) * (ROAD_W[n.e.type] / 2 + 2.6 + Math.abs(n.side) / 4.5 * 2.6);
         const S = glide(i, f.x + f.rx * off, f.z + f.rz * off, f.yaw, n.spd * 1.8 + 2, dt), x = S.x, z = S.z;
-        if (!seen(x, z, 260)) continue;
+        if (!seen(x, z, 260) || onStage(x, z)) continue;
+        const B = ppl.hi.torso.n < 130 && near(x, z) < NEAR_PED * NEAR_PED ? ppl.hi : ppl.lo;
         const walking = G.now >= n.wait, sw = walking ? Math.sin(time * 5.2 * (n.spd / 4) + L.phase) * .5 : 0, s = L.scale;
         q.setFromAxisAngle(Y, S.yaw); base.compose(v3.set(x, n.e.type === 'alley' ? .03 : .16, z), q, sv.setScalar(s));
-        tmp.makeTranslation(0, .92 + Math.abs(sw) * .03, 0); m4.copy(base).multiply(tmp); const ti = ppl.torso.add(m4);
-        ppl.torso.tint(ti, 'Shirt_Tint', col.set(n.col).multiplyScalar(1.15)); ppl.torso.tint(ti, 'Pants_Tint', col.set(L.pants));
-        tmp.makeTranslation(0, 1.52, 0); m4.copy(base).multiply(tmp); const hi = ppl.head.add(m4); ppl.head.tint(hi, 'Skin_Tint', col.set(L.skin)); ppl.head.tint(hi, 'Hair_Tint', col.set(L.hair));
-        for (const [sg, xo] of [[1, -.09], [-1, .09]]) { const li = limb(ppl.leg, sw * sg, xo, .92); ppl.leg.tint(li, 'Pants_Tint', col.set(L.pants)) }
-        for (const [sg, xo] of [[-1, -.21], [1, .21]]) { const ai = limb(ppl.arm, L.umb && sg > 0 ? -1.1 : sw * sg * .8, xo, 1.46); ppl.arm.tint(ai, 'Shirt_Tint', col.set(n.col).multiplyScalar(1.15)); ppl.arm.tint(ai, 'Skin_Tint', col.set(L.skin)) }
-        if (L.bag) { tmp.makeTranslation(0, .92, 0); m4.copy(base).multiply(tmp); ppl.bag.add(m4) }
-        if (L.umb) { const ui = ppl.umb.add(base); ppl.umb.tint(ui, 'Umbrella_Tint', col.set(L.umb)) }
+        tmp.makeTranslation(0, .92 + Math.abs(sw) * .03, 0); m4.copy(base).multiply(tmp); const ti = B.torso.add(m4);
+        B.torso.tint(ti, 'Shirt_Tint', col.set(n.col).multiplyScalar(1.15)); B.torso.tint(ti, 'Pants_Tint', col.set(L.pants));
+        tmp.makeTranslation(0, 1.52, 0); m4.copy(base).multiply(tmp); const hi = B.head.add(m4); B.head.tint(hi, 'Skin_Tint', col.set(L.skin)); B.head.tint(hi, 'Hair_Tint', col.set(L.hair));
+        for (const [sg, xo] of [[1, -.09], [-1, .09]]) { const li = limb(B.leg, sw * sg, xo, .92); B.leg.tint(li, 'Pants_Tint', col.set(L.pants)) }
+        for (const [sg, xo] of [[-1, -.21], [1, .21]]) { const ai = limb(B.arm, L.umb && sg > 0 ? -1.1 : sw * sg * .8, xo, 1.46); B.arm.tint(ai, 'Shirt_Tint', col.set(n.col).multiplyScalar(1.15)); B.arm.tint(ai, 'Skin_Tint', col.set(L.skin)) }
+        if (L.bag) { tmp.makeTranslation(0, .92, 0); m4.copy(base).multiply(tmp); extra.bag.add(m4) }
+        if (L.umb) { const ui = extra.umb.add(base); extra.umb.tint(ui, 'Umbrella_Tint', col.set(L.umb)) }
         pedPos.push({ x, z, y: 1.1 * s });
       }
     }
-    for (const I of [...Object.values(cars), ...Object.values(ppl)]) I.done();
+    for (const I of pools2) I.done();
     for (const M of [beamM, tailM]) { M.count = bn; M.instanceMatrix.needsUpdate = true }
     // traffic signals
     for (const sgl of signals) {
@@ -828,6 +856,11 @@ export function createCity(kitRoot) {
       sigI.tint(sgl.id, 'SigRed', sigCols.r[state === 'r' ? 0 : 1]); sigI.tint(sgl.id, 'SigAmber', sigCols.a[state === 'a' ? 0 : 1]); sigI.tint(sgl.id, 'SigGreen', sigCols.g[state === 'g' ? 0 : 1]);
     }
     for (const m of sigI.meshes) if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    // operator tools in the street
+    const nets = G.zones.filter(z => z.kind === 'net');
+    drones.forEach((d, k) => { const z = nets[k / 3 | 0]; d.visible = !!z; if (!z) return; const a = k * 2.094 + time * .35, r = 34 + 12 * Math.sin(time * .5 + k); d.position.set(z.x + Math.cos(a) * r, 11 + Math.sin(time * 1.7 + k) * .6, z.y + Math.sin(a) * r); d.rotation.set(.12, -a, 0) });
+    strips.forEach((g, k) => { const sp3 = G.spikes[k]; g.visible = !!sp3; if (!sp3) return; const q3 = segs.find(q => (q.A.id === sp3.node || q.Bn.id === sp3.node) && q.e.type !== 'alley'); if (!q3) { g.visible = false; return } const d = q3.A.id === sp3.node ? q3.ra + 4 : q3.L - q3.rb - 4, c = q3.P(d, 0); g.position.set(c[0], .05, c[1]); g.rotation.y = Math.atan2(q3.dx, q3.dz); g.scale.x = q3.w / 7.4 });
+    for (const sh of shutters) { const on = (G.locks[sh.node] || 0) > G.now; sh.k = Math.max(0, Math.min(1, sh.k + (on ? dt : -dt) * 1.6)); sh.g.visible = sh.k > .01; sh.g.scale.y = Math.max(.02, sh.k); sh.g.position.y = .16 + 2.4 * (1 - sh.k) }
     // police
     const blink = Math.floor(time * 7) % 2;
     G.police.forEach((p, i) => {
@@ -840,18 +873,20 @@ export function createCity(kitRoot) {
     copGlow.instanceMatrix.needsUpdate = true; if (copGlow.instanceColor) copGlow.instanceColor.needsUpdate = true;
     // suspect
     const v = G.v, mv = v.mv, under = G.underground();
-    suspect.visible = !under;
+    suspect.visible = !under; officers.hide();
     if (suspect.visible) {
       const f = mv.e ? edgeFrame(mv.e, mv.from, mv.to, 0) : null; if (f) suspect.userData.yaw = f.yaw;
       const car = G.P.mode === 'car', type = mv.e ? mv.e.type : 'alley';
       const lat = !f ? 0 : car ? 2.5 : v.mounted ? (type === 'alley' ? .8 : ROAD_W[type] / 2 - 1) : type === 'alley' ? .6 : ROAD_W[type] / 2 + 3.4;
       suspect.position.set(mv.x + (f ? f.rx * lat : 0), car || type === 'alley' || v.mounted ? .03 : .16, mv.y + (f ? f.rz * lat : 0)); suspect.rotation.y = suspect.userData.yaw || 0;
-      sPerson.visible = !car; sCar.visible = car; scooter.visible = !car && v.mounted;
+      for (const id in wear) for (const g of wear[id]) g.visible = id === G.P.id && !G.disguised();
+      sPerson.position.set(0, 0, 0); sPerson.rotation.set(0, 0, 0); sPerson.visible = !car; sCar.visible = car; scooter.visible = !car && v.mounted;
       sp.shirt.set(G.disguised() ? 0x8a8090 : G.P.color); for (const m of sMats) m.color.copy(sp.shirt);
       const moving = mv.e && G.now >= v.wait && G.now >= v.stun && !v.mounted, sw = moving ? Math.sin(time * 10) * .75 : 0;
       sLegs.forEach((l, k) => { l.rotation.x = k ? -sw : sw }); sArms.forEach((a, k) => { a.rotation.x = k ? sw * .8 : -sw * .8 });
       sPerson.position.y = v.mounted ? .2 : 0;
-      ring.visible = v.scan > G.now; ring.rotation.y = time * 3;
+      ring.visible = beam.visible = v.scan > G.now; ring.position.y = 2.3 + Math.sin(time * 4) * .12;
+      if (stage3) poseArrest(G, f, type, car);
       suspectPos = { x: suspect.position.x, z: suspect.position.z, y: car ? .9 : 1.1 };
     } else suspectPos = null;
     rainMat.uniforms.uT.value = time; waterMat.uniforms.uT.value = time; reflMat.uniforms.uT.value = time;
@@ -862,6 +897,21 @@ export function createCity(kitRoot) {
     }
   }
 
+  // the arrest, staged: he stands with his hands up, two officers cover him, the patrol car blocks the street behind
+  const shot = { x: 0, z: 0, ax: 0, az: 1, sx: 0, sz: 0 };
+  officers.hide = () => officers.forEach(o => { o.visible = false });
+  function poseArrest(G, f, type, car) {
+    const S = suspect.position, yaw = suspect.userData.yaw || 0, ax = Math.sin(yaw), az = Math.cos(yaw), rx = -az, rz = ax, road = type !== 'alley', off = car ? 2.5 : f && road ? ROAD_W[type] / 2 + 3.4 : 0;
+    const out = car ? 1.7 : 0, sgn = car ? .8 : off ? -1 : .3;   // a driver stands beside the car: aim at him, with the car behind
+    Object.assign(shot, { x: S.x + rx * out, z: S.z + rz * out, ax, az, sx: rx * sgn, sz: rz * sgn });
+    scooter.visible = false; sPerson.visible = true;
+    if (car) { sPerson.position.set(-1.9, 0, .6); }   // out of the car, on its left
+    sArms.forEach((a, k) => { a.rotation.set(-2.75, 0, k ? .35 : -.35) }); sLegs.forEach(l => { l.rotation.x = 0 });
+    officers.forEach((o, k) => { o.visible = true; const back = 2.9 + k * .5, sd = (k ? 1.25 : -1.25) + (car ? 1.9 : 0); o.position.set(S.x - ax * back + rx * sd, S.y, S.z - az * back + rz * sd); const tx = S.x + (car ? rx * 1.9 : 0) - o.position.x, tz = S.z + (car ? rz * 1.9 : 0) - o.position.z; o.rotation.y = Math.atan2(tx, tz) });
+    const c = cops[(G.result.by || 1) - 1], toRoad = off && !car ? off - 2.2 : 0;
+    c.position.set(S.x - ax * 9 - rx * toRoad, .03, S.z - az * 9 - rz * toRoad); c.rotation.y = yaw + (road ? .55 : .12);
+    cops.forEach(o => { if (o !== c && Math.hypot(o.position.x - S.x, o.position.z - S.z) < 13) o.position.y = -20 });
+  }
   /* ---- CCTV cameras ---- */
   const cam = new THREE.PerspectiveCamera(50, 16 / 9, .3, 900);
   let envReady = false;
@@ -876,11 +926,29 @@ export function createCity(kitRoot) {
     cam.position.set(p[0], 6.5, p[1]);
     cam.lookAt(b.x + b.f[0] * 36, 0, b.y + b.f[1] * 36); cam.updateMatrixWorld();
   }
-  function render(renderer, node, rt) {
+  function render(renderer, node, rt, zoom) {
     if (!envReady) buildEnv(renderer);
     poseCam(node); sky.position.copy(cam.position);
-    for (const c of Inst.chunks) if (c.small) c.mesh.visible = Math.hypot(c.x - cam.position.x, c.z - cam.position.z) < SMALL_DIST + CELL * .71; rain.position.set(cam.position.x + (cam.getWorldDirection(v3).x * 30), 0, cam.position.z + v3.z * 30);
-    renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(null);
+    for (const c of Inst.chunks) if (c.small) c.mesh.visible = Math.hypot(c.x - cam.position.x, c.z - cam.position.z) < smallDist + CELL * .71; rain.position.set(cam.position.x + (cam.getWorldDirection(v3).x * 30), 0, cam.position.z + v3.z * 30);
+    if (zoom) { const w = 1280 / zoom.k, h = 720 / zoom.k; cam.setViewOffset(1280, 720, zoom.cx * 1280 - w / 2, zoom.cy * 720 - h / 2, w, h) }
+    renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(null); if (zoom) cam.clearViewOffset();
+  }
+  // where the suspect sits in a feed right now (0..1), for the lock-on brackets after a tag
+  function track(node) {
+    if (!suspectPos) return null; poseCam(node);
+    const a = v3.set(suspectPos.x, 0, suspectPos.z).project(cam), ay = a.y, z = a.z, b = sv.set(suspectPos.x, suspectPos.y * 1.75, suspectPos.z).project(cam);
+    if (z > 1 || Math.abs(b.x) > 1.05 || Math.abs(b.y) > 1.05) return null;
+    return { x: (b.x + 1) / 2, y: (1 - (ay + b.y) / 2) / 2, h: Math.max(.03, (b.y - ay) / 2), d: Math.hypot(cam.position.x - suspectPos.x, cam.position.z - suspectPos.z) };
+  }
+  // slow push-in on the arrest; k runs 0..1
+  function renderShot(renderer, rt, k) {
+    if (!envReady) buildEnv(renderer);
+    const e = 1 - Math.pow(1 - k, 2), d = 8.5 - 3.2 * e, side = 1.6 + 1.5 * e, y = 1.25 + .75 * (1 - e);
+    cam.fov = 38; cam.updateProjectionMatrix(); cam.position.set(shot.x + shot.ax * d + shot.sx * side, y, shot.z + shot.az * d + shot.sz * side);
+    cam.lookAt(shot.x - shot.ax * 2.5 + shot.sx * .9, 1.25, shot.z - shot.az * 2.5 + shot.sz * .9); cam.updateMatrixWorld(); sky.position.copy(cam.position);
+    for (const c of Inst.chunks) c.mesh.visible = true;
+    rain.position.set(cam.position.x, 0, cam.position.z);
+    renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(null); cam.fov = 50; cam.updateProjectionMatrix();
   }
   // pick the person/car under a feed click (fx, fy in 0..1). Generous radius: feeds are small on a laptop.
   function pickAt(node, fx, fy) {
@@ -890,5 +958,5 @@ export function createCity(kitRoot) {
     const ok = cands.filter(c => c.d < Math.max(14, 520 / c.dist)).sort((a, b) => a.d - b.d);
     return ok[0] || null;
   }
-  return { scene, update, render, pick: pickAt };
+  return { scene, update, render, renderShot, track, setDetail, pick: pickAt, cam };
 }
