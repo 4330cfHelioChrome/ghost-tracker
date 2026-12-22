@@ -42,7 +42,7 @@ html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'Rajdhan
 .ov h1{font-size:44px;letter-spacing:.35em;color:var(--cyan);text-align:center}
 .ov h1 b{color:var(--mag);}
 .ov .sub{color:var(--dim);letter-spacing:.12em;text-align:center;font-size:15px;max-width:680px}
-#cards{display:grid;grid-template-columns:repeat(3,minmax(170px,215px));gap:10px}
+#cards{display:grid;grid-template-columns:repeat(4,minmax(150px,212px));gap:10px}
 .card{border:1px solid var(--line);background:rgba(170,185,200,.04);padding:10px;cursor:pointer;text-align:left;color:var(--txt);font-family:inherit;display:flex;flex-direction:column;justify-content:flex-start}
 .card:hover{background:rgba(170,185,200,.1)}
 .card.sel{border-color:var(--red);background:rgba(207,111,111,.08)}
@@ -92,11 +92,12 @@ html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'Rajdhan
 @keyframes lesson{from{border-color:var(--green);background:rgba(40,70,52,.96)}}
 .learn{display:flex;flex-direction:column;gap:5px;flex:1}.learn b{color:var(--amber);letter-spacing:.06em}
 .learn span{border:1px solid var(--line);padding:5px 9px;font-size:14px;animation:slide .3s both}
-.btn.first{border-color:var(--amber);color:#0c0e11;background:var(--amber)}
+.card.train{border-style:dashed}.card.train .nm{color:var(--amber)}.card.train .best{color:var(--amber)}
+.card.train.first{border:1px solid var(--amber);background:rgba(210,169,106,.16)}
 @keyframes stamp{from{transform:scale(2.6) rotate(-9deg);opacity:0}to{transform:none;opacity:1}}
 @keyframes slide{from{transform:translateX(14px);opacity:0}to{transform:none;opacity:1}}
 @keyframes needle{from{left:0}to{left:var(--p)}}
-#loop{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:min(100%,665px)}
+#loop{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:min(100%,878px)}
 #loop div{border-top:2px solid var(--cyan);background:rgba(170,185,200,.05);padding:7px 10px 8px;font-size:13px;line-height:1.25;color:var(--dim);display:grid;grid-template-columns:30px 1fr;gap:0 9px;align-items:center}
 #loop svg{width:30px;height:30px;grid-row:span 2;fill:none;stroke:var(--cyan);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 #loop b{color:var(--txt);font-size:15px;letter-spacing:.04em}
@@ -132,7 +133,7 @@ html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'Rajdhan
     <div id="cards"></div>
     <div class="btnrow"><span class="mono" style="color:var(--dim)">DIFFICULTY</span>
       <button class="btn" data-d="0">ROOKIE</button><button class="btn sel" data-d="1">OPERATOR</button><button class="btn" data-d="2">GHOST</button></div>
-    <div class="btnrow"><button class="btn" id="trainBtn">TRAINING</button><button class="btn go" id="startBtn">START OPERATION</button></div>
+    <button class="btn go" id="startBtn">START OPERATION</button>
     <div class="keys"><b>SPACE</b> laptop · <b>1-6</b> laptop apps · <b>R</b> radio · <b>C</b> coffee · <b>F</b> case file · <b>ESC</b> back · <b>H</b> hints · <b>P</b> pause</div>
   </div>
   <div class="ov hide" id="end">
