@@ -78,6 +78,21 @@ html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'Rajdhan
 .zones em{position:absolute;top:-5px;bottom:0;width:2px;background:#fff;left:var(--p);animation:needle 1.1s .5s cubic-bezier(.2,.8,.3,1) both}
 #gradeBar .sum{margin-top:8px;color:var(--txt);display:flex;flex-wrap:wrap;gap:4px 8px}#gradeBar .sum span{margin-left:auto;color:var(--amber)}#gradeBar .bad{color:var(--red)}#gradeBar .good{color:var(--green)}
 #endSub{text-align:left;font-size:13px;line-height:1.6;letter-spacing:.03em}#endSub .big{font-size:30px;color:var(--txt)}#endSub .rec{color:#e6c46a}
+#coach{position:absolute;z-index:5;left:50%;top:14px;transform:translateX(-50%);width:min(620px,94vw);background:rgba(12,15,19,.94);border:1px solid var(--amber);padding:9px 14px 11px;font-size:14px;line-height:1.35}
+#coach.low{top:auto;bottom:2.6vh;left:36vw;transform:none;width:29.6vw}
+#coach.side{top:auto;bottom:12.5vh;left:auto;right:2.6vw;transform:none;width:22.4vw}
+#coach.hide{display:none}
+#coach .hd{display:flex;gap:10px;align-items:baseline}
+#coachN{font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--amber);letter-spacing:.08em;white-space:nowrap}
+#coachT{font-size:17px;font-weight:700;color:var(--txt);flex:1}
+#coachExit{background:none;border:0;color:var(--dim);font-family:'Share Tech Mono',monospace;font-size:12px;cursor:pointer;padding:2px 0}#coachExit:hover{color:var(--txt)}
+#coachDo{color:var(--amber);font-weight:700;font-size:15px;margin:2px 0}#coachWhy{color:var(--dim)}
+#coach .bar{position:absolute;left:0;bottom:0;right:0;height:3px;background:rgba(255,255,255,.07)}#coachBar{height:100%;background:var(--green);transition:width .5s}
+#coach.new{animation:lesson .5s}
+@keyframes lesson{from{border-color:var(--green);background:rgba(40,70,52,.96)}}
+.learn{display:flex;flex-direction:column;gap:5px;flex:1}.learn b{color:var(--amber);letter-spacing:.06em}
+.learn span{border:1px solid var(--line);padding:5px 9px;font-size:14px;animation:slide .3s both}
+.btn.first{border-color:var(--amber);color:#0c0e11;background:var(--amber)}
 @keyframes stamp{from{transform:scale(2.6) rotate(-9deg);opacity:0}to{transform:none;opacity:1}}
 @keyframes slide{from{transform:translateX(14px);opacity:0}to{transform:none;opacity:1}}
 @keyframes needle{from{left:0}to{left:var(--p)}}
@@ -103,6 +118,7 @@ html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'Rajdhan
   <button id="back" class="hide">◀ ESC</button>
   <div id="subs"></div>
   <div id="toast"></div>
+  <div id="coach" class="hide"><div class="hd"><span id="coachN"></span><span id="coachT"></span><button id="coachExit">EXIT</button></div><div id="coachDo"></div><div id="coachWhy"></div><div class="bar"><div id="coachBar"></div></div></div>
 
   <div class="ov" id="briefing">
     <h1>GHOST<b>_</b>TRACKER</h1>
@@ -116,7 +132,7 @@ html,body{height:100%;background:var(--bg);color:var(--txt);font-family:'Rajdhan
     <div id="cards"></div>
     <div class="btnrow"><span class="mono" style="color:var(--dim)">DIFFICULTY</span>
       <button class="btn" data-d="0">ROOKIE</button><button class="btn sel" data-d="1">OPERATOR</button><button class="btn" data-d="2">GHOST</button></div>
-    <button class="btn go" id="startBtn">START OPERATION</button>
+    <div class="btnrow"><button class="btn" id="trainBtn">TRAINING</button><button class="btn go" id="startBtn">START OPERATION</button></div>
     <div class="keys"><b>SPACE</b> laptop · <b>1-6</b> laptop apps · <b>R</b> radio · <b>C</b> coffee · <b>F</b> case file · <b>ESC</b> back · <b>H</b> hints · <b>P</b> pause</div>
   </div>
   <div class="ov hide" id="end">
