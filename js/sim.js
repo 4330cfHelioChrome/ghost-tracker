@@ -134,7 +134,7 @@ export const TOOLS = [
 const NPC_COLS = ['#7b8794', '#5d6b78', '#8a7f72', '#6e6259', '#4f5a66', '#9aa3ab', '#5e5048', '#3f4a55', '#857a8c', '#6a7a6a'];
 
 // grading: catch time against par for the suspect and difficulty; traces and wrong tags add time
-export const GRADES = ['S', 'A', 'B', 'C', 'D'];
+export const GRADES = ['S', 'A', 'B', 'C', 'D'], GRADE_AT = [.5, .8, 1.15, 1.6];   // share of par each grade allows
 const TAPS = ['...just get me to #, I will lie low there.', '...# by tonight. Do not call this number again.', '...meet me in #. Bring cash.'];
 const BREAKS = [['He shoved a delivery cart into me! He is loose!', 'He vaulted a railing, I have to go around!', 'He cut through a crowd, I lost my grip on him!'],
   ['He rammed my bumper and swerved off! Still on him, barely!', 'He cut across oncoming traffic, I had to brake!', 'He mounted the kerb and squeezed past a bus!']];
@@ -144,7 +144,7 @@ export function createGame(vIndex, dIndex, hooks) {
   const P = VILLAINS[vIndex], D = DIFFS[dIndex];
   const sn = nid(P.start[0], P.start[1]);
   const G = { P, D, dIndex, now: 0, running: true, paused: false, energy: 100, log: [], zones: [], feeds: [], locks: {}, spikes: [],
-    charges: 2, coffee: 3, radioArmed: false, later: [], stats: { hacks: 0, tags: 0, miss: 0, traces: 0, dispatch: 0, tools: 0, chases: 0, breaks: 0 }, chase: null, tapT: 50 + Math.random() * 20, lastKnown: null, tips: [], tipT: 18, spotT: 0, result: null,
+    charges: 2, coffee: 3, radioArmed: false, later: [], stats: { hacks: 0, tags: 0, miss: 0, traces: 0, dispatch: 0, tools: 0, chases: 0, breaks: 0 }, chase: null, trail: [], events: [], recT: 0, tapT: 50 + Math.random() * 20, lastKnown: null, tips: [], tipT: 18, spotT: 0, result: null,
     trace: 0, traceLock: 0, traceWarn: false, lockSeen: {},
     v: { mv: mover(startAt()), mounted: false, mountedUntil: 0, mountLock: 0, disguise: 0, scan: 0, stun: 0, wait: 0, goal: null, alert: 0, fleeing: false, sprint: 0, duck: 0 },
     police: [], npcs: [] };
@@ -156,10 +156,12 @@ export function createGame(vIndex, dIndex, hooks) {
   function mover(n) { return { from: n, to: n, e: null, t: 1, x: nodes[n].x, y: nodes[n].y } }
   const say = (who, msg, cls) => { G.log.unshift({ t: G.now, who, msg, cls: cls || '' }); if (G.log.length > 40) G.log.length = 40; hooks && hooks.onRadio && hooks.onRadio(who, msg, cls) };
   G.say = say;
+  // everything the debrief replays: where he really was, and what the operator did about it
+  const mark = (type, x, y, label) => G.events.push({ t: G.now, type, x, y, label });
 
   // police
   const cands = nodes.filter(n => !n.ex && Math.hypot(n.x - nodes[sn].x, n.y - nodes[sn].y) > 230 && Math.hypot(n.x - nodes[sn].x, n.y - nodes[sn].y) < 480);
-  for (let i = 0; i < 3; i++) { const n = cands.splice(Math.floor(Math.random() * cands.length), 1)[0] || nodes[(i * 17 + 5) % N]; G.police.push({ id: i + 1, mv: mover(n.id), order: null, wait: 0, stun: 0 }) }
+  for (let i = 0; i < 3; i++) { const n = cands.splice(Math.floor(Math.random() * cands.length), 1)[0] || nodes[(i * 17 + 5) % N]; G.police.push({ id: i + 1, mv: mover(n.id), order: null, wait: 0, stun: 0, trail: [] }) }
   // pedestrians and traffic
   const walk = edges.filter(e => e.type === 'alley' || e.type === 'road'), drive = edges.filter(e => e.type === 'road' || e.type === 'hwy');
   for (let i = 0; i < 520; i++) {
@@ -263,6 +265,14 @@ export function createGame(vIndex, dIndex, hooks) {
   /* ---- police ---- */
   const pBase = e => (e.type === 'road' ? POLICE : e.type === 'alley' ? POLICE_ALLEY : e.type === 'hwy' ? POLICE_HWY : 0) * D.pol;
   const pCost = e => { const s = pBase(e); return s ? e.len / s : Infinity };
+  // the patrol a radio order would go to, and the way any patrol will drive: drawn on the map so orders are predictable
+  G.nearestPatrol = node => { let best = null, bd = 1e9; G.police.forEach(p => { const d = Math.hypot(p.mv.x - node.x, p.mv.y - node.y) + (p.order != null ? 150 : 0); if (d < bd) { bd = d; best = p } }); return best };
+  G.patrolTarget = p => G.chase && G.chase.p === p ? G.v.mv.to : p.order != null ? p.order : G.lastKnown ? G.lastKnown.node : null;
+  G.route = (p, target) => {
+    const mv = p.mv, from = mv.e ? mv.to : mv.from; let eta = mv.e ? (1 - Math.min(1, mv.t)) * pCost(mv.e) : 0; const pts = [[nodes[from].x, nodes[from].y]];
+    if (target !== from) { const { d, prev } = dijkstra(from, pCost); if (d[target] === Infinity) return null; eta += d[target]; const back = []; for (let c = target; c !== from; c = prev[c].u) back.push([nodes[c].x, nodes[c].y]); pts.push(...back.reverse()) }
+    return { pts: [[mv.x, mv.y], ...pts], eta };
+  };
   function updPolice(dt) {
     for (const p of G.police) {
       if (G.now < p.stun) continue;   // knocked off his line by a breakaway
@@ -306,7 +316,7 @@ export function createGame(vIndex, dIndex, hooks) {
   function addTrace(x) {
     G.trace = Math.min(100, G.trace + x);
     if (G.trace < 100) return;
-    G.stats.traces++; G.traceLock = G.now + TRACE.lock; G.feeds.length = 0; G.trace = 55; G.v.alert = G.now + 18;
+    mark('trace', nodes[G.lastOpened.node].x, nodes[G.lastOpened.node].y, 'TRACED'); hooks.onTraced && hooks.onTraced(); G.stats.traces++; G.traceLock = G.now + TRACE.lock; G.feeds.length = 0; G.trace = 55; G.v.alert = G.now + 18;
     hooks.toast && hooks.toast('TRACED · CCTV LOCKED ' + TRACE.lock + 's');
     say('HQ', 'TRACE! City security caught the intrusion and cut every feed. CCTV is locked for ' + TRACE.lock + 's, and he may have been tipped off.', 'b');
   }
@@ -321,11 +331,11 @@ export function createGame(vIndex, dIndex, hooks) {
       if (G.lastTag && G.lastTag.f === f && G.now - G.lastTag.t < 8) { G.lastTag.t = G.now; hooks && hooks.onTag && hooks.onTag(true); return }   // fix refreshed quietly
       G.lastTag = { f, t: G.now };
       G.energy = Math.min(100, G.energy + 6); G.trace = Math.max(0, G.trace - 8);   // a clean tag pays back: HQ masks the session
-      hooks.toast && hooks.toast('CLEAN TAG · +6 BANDWIDTH · -8 TRACE');
+      mark('tag', v.x, v.y, nodes[f.node].camId);
       say('HQ', 'Tag confirmed on ' + nodes[f.node].camId + '. Patrols are moving to ' + place(nodes[G.lastKnown.node]) + '.', 'b');
       hooks && hooks.onTag && hooks.onTag(true);
     } else {
-      G.stats.miss++; G.energy = Math.max(0, G.energy - 8); addTrace(TRACE.miss);
+      mark('miss', nodes[f.node].x, nodes[f.node].y, 'WRONG'); G.stats.miss++; G.energy = Math.max(0, G.energy - 8); addTrace(TRACE.miss);
       say('HQ', 'Negative, that is a civilian. Facial match failed. Do not waste our bandwidth.', 'w');
       hooks && hooks.onTag && hooks.onTag(false);
     }
@@ -352,7 +362,7 @@ export function createGame(vIndex, dIndex, hooks) {
       return true;
     }
     if (key === 'dispatch') {
-      let best = null, bd = 1e9; G.police.forEach(p => { const d = Math.hypot(p.mv.x - node.x, p.mv.y - node.y) + (p.order != null ? 150 : 0); if (d < bd) { bd = d; best = p } });
+      const best = G.nearestPatrol(node); mark('order', node.x, node.y, 'P' + best.id);
       best.order = node.id; best.wait = 0; say('YOU', 'P' + best.id + ', move to ' + place(node) + '. Over.', 'c');
       G.stats.dispatch++; const pid = best.id; G.later.push({ t: G.now + 1.2, f: () => say('P' + pid, 'Copy. Rolling to ' + place(node) + '.', '') });   // game time, not wall clock
       return true;
@@ -363,7 +373,7 @@ export function createGame(vIndex, dIndex, hooks) {
       if (!n) { hooks.toast('NO CAMERA THERE'); return false }
       if (G.now < G.traceLock) { hooks.toast('CCTV LOCKED · TRACE ' + Math.ceil(G.traceLock - G.now) + 's'); return false }
       const again = G.feeds.some(f => f.node === n.id);
-      if (!spend(15)) return false; const f = openFeed(n, FEED_TIME); G.lastOpened = f; G.stats.hacks++; addTrace(again ? TRACE.refresh : TRACE.hack); return true;
+      if (!spend(15)) return false; const f = openFeed(n, FEED_TIME); G.lastOpened = f; G.stats.hacks++; mark('hack', n.x, n.y, n.camId); addTrace(again ? TRACE.refresh : TRACE.hack); return true;
     }
     if (key === 'traffic') { if (!spend(20)) return false; G.zones.push({ kind: 'traffic', x: node.x, y: node.y, r: 95, until: G.now + 10 }); say('TRAFFIC', 'All lights around ' + place(node) + ' forced red for 10s.', 'c'); return true }
     if (key === 'lock') { if (!node.st) { hooks.toast('STATIONS ONLY'); return false } if (!spend(30)) return false; G.locks[node.id] = G.now + 18; G.lockSeen[node.id] = false; say('METRO', place(node) + ' station closed. Shutters down for 18s.', 'c'); return true }
@@ -375,7 +385,7 @@ export function createGame(vIndex, dIndex, hooks) {
   function startChase(p) {
     const v = G.v.mv;
     G.chase = { p, seen: G.now, start: G.now, broke: false, fixT: G.now };
-    G.v.sprint = G.now + 8; G.v.alert = Math.max(G.v.alert, G.now + 14); G.v.wait = 0; G.stats.chases++;
+    G.v.sprint = G.now + 8; G.v.alert = Math.max(G.v.alert, G.now + 14); G.v.wait = 0; G.stats.chases++; mark('spot', v.x, v.y, 'P' + p.id + ' SPOTTED HIM');
     setKnown(v.x, v.y, 'police');
     say('P' + p.id, 'Visual on the suspect near ' + area(v.x, v.y) + '. He is running! In pursuit!', 'b');
     hooks.onChase && hooks.onChase(true);
@@ -388,7 +398,7 @@ export function createGame(vIndex, dIndex, hooks) {
     if (sees && !c.broke && d < 24) {
       c.broke = true;
       if (Math.random() < [.35, .5, .65][G.dIndex]) {
-        p.stun = G.now + 4.5; G.v.sprint = G.now + 8; G.v.duck = G.now + 4; G.stats.breaks++;   // ducks out of sight for a moment
+        p.stun = G.now + 4.5; G.v.sprint = G.now + 8; G.v.duck = G.now + 4; G.stats.breaks++; mark('break', v.x, v.y, 'BROKE AWAY');   // ducks out of sight for a moment
         say('P' + p.id, BREAKS[P.mode === 'car' ? 1 : 0][Math.floor(Math.random() * 3)], 'w');
       }
     }
@@ -405,21 +415,23 @@ export function createGame(vIndex, dIndex, hooks) {
     if (!S.miss && S.tags) medals.push('SHARP EYE');   // no wrong tags
     if (G.ambush) medals.push('AMBUSH');
     if (S.breaks) medals.push('HOT PURSUIT');
-    const r = (G.now + S.traces * 25 + S.miss * 6) / par - medals.length * .05;
-    return { par, grade: GRADES[r < .5 ? 0 : r < .8 ? 1 : r < 1.15 ? 2 : r < 1.6 ? 3 : 4], medals };
+    const penalty = S.traces * 25 + S.miss * 6, bonus = medals.length * .05 * par, score = Math.max(0, G.now + penalty - bonus), at = GRADE_AT.findIndex(k => score / par < k);
+    return { par, grade: GRADES[at < 0 ? 4 : at], medals, penalty, bonus, score };
   }
   G.grade = grade;
   function end(win, why) {
     if (!G.running) return; G.running = false;
-    G.result = { win, why, time: G.now };   // no time limit: the catch time is the score
+    G.result = { win, why, time: G.now, by: G.arrestBy };   // no time limit: the catch time is the score
     if (win) Object.assign(G.result, grade());
     hooks && hooks.onEnd && hooks.onEnd(G.result);
   }
 
+  const rec = () => { G.trail.push([G.v.mv.x, G.v.mv.y, G.underground() ? 1 : 0, G.now]); for (const p of G.police) p.trail.push([p.mv.x, p.mv.y]) };
   G.step = (dt) => {
     if (!G.running || G.paused) return;
     G.now += dt; G.energy = Math.min(100, G.energy + D.regen * dt);
     for (let i = G.later.length - 1; i >= 0; i--) if (G.later[i].t <= G.now) G.later.splice(i, 1)[0].f();
+    if (G.now >= G.recT) { G.recT = G.now + .5; rec() }
     updVillain(dt); if (!G.running) return;
     updPolice(dt); updNpcs(dt);
     const v = G.v.mv, under = G.underground();
@@ -466,6 +478,7 @@ export function createGame(vIndex, dIndex, hooks) {
     G.zones = G.zones.filter(z => z.until > G.now); G.spikes = G.spikes.filter(s => s.until > G.now);
     G.feeds = G.feeds.filter(f => f.until > G.now);
     if (!under) for (const p of G.police) if (Math.hypot(p.mv.x - v.x, p.mv.y - v.y) < CAP) {
+      G.arrestBy = p.id; mark('arrest', v.x, v.y, 'P' + p.id + ' ARREST'); rec();
       G.ambush = !p.mv.e && !(G.chase && G.chase.p === p);   // he walked into a patrol that was already waiting
       return end(true, G.ambush ? 'He ran straight into P' + p.id + ', waiting near ' + area(v.x, v.y) + '. Arrest made.' : 'Patrol P' + p.id + ' made the arrest near ' + area(v.x, v.y) + '.');
     }
