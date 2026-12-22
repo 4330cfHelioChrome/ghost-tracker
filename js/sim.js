@@ -141,7 +141,7 @@ const BREAKS = [['He shoved a delivery cart into me! He is loose!', 'He vaulted 
 
 /* ---------------- game ---------------- */
 export function createGame(vIndex, dIndex, hooks) {
-  const P = VILLAINS[vIndex], D = DIFFS[dIndex];
+  const P = typeof vIndex === 'object' ? vIndex : VILLAINS[vIndex], D = P.training ? { ...DIFFS[0], spd: .7 } : DIFFS[dIndex];   // the training case passes its own suspect
   const sn = nid(P.start[0], P.start[1]);
   const G = { P, D, dIndex, now: 0, running: true, paused: false, energy: 100, log: [], zones: [], feeds: [], locks: {}, spikes: [],
     charges: 2, coffee: 3, radioArmed: false, later: [], stats: { hacks: 0, tags: 0, miss: 0, traces: 0, dispatch: 0, tools: 0, chases: 0, breaks: 0 }, chase: null, trail: [], events: [], recT: 0, tapT: 50 + Math.random() * 20, lastKnown: null, tips: [], tipT: 18, spotT: 0, result: null,
@@ -175,8 +175,9 @@ export function createGame(vIndex, dIndex, hooks) {
   const firstCam = nearestNode(nodes[sn].x, nodes[sn].y, n => n.cam);
   G.lastOpened = openFeed(firstCam, 25, true);
   G.tips.push({ x: nodes[sn].x, y: nodes[sn].y, r: 140, t: 0 });
-  say('HQ', 'Operation open. ' + P.name + ' was reported near ' + place(nodes[sn]) + ' about a minute ago. ' + firstCam.camId + ' is already patched to your laptop.', 'w');
-  say('HQ', 'Find him on a feed and click him to tag. Patrols follow your tags.', 'c');
+  if (P.training) say('HQ', 'Welcome to training, Ghost. ' + P.name + ' plays the suspect today. Follow the steps on screen.', 'c');
+  else { say('HQ', 'Operation open. ' + P.name + ' was reported near ' + place(nodes[sn]) + ' about a minute ago. ' + firstCam.camId + ' is already patched to your laptop.', 'w');
+  say('HQ', 'Find him on a feed and click him to tag. Patrols follow your tags.', 'c') }
 
   /* ---- suspect movement ---- */
   function vBase(e) {
@@ -397,7 +398,7 @@ export function createGame(vIndex, dIndex, hooks) {
     // breakaway: once per chase, when the patrol is about to grab him
     if (sees && !c.broke && d < 24) {
       c.broke = true;
-      if (Math.random() < [.35, .5, .65][G.dIndex]) {
+      if (!P.training && Math.random() < [.35, .5, .65][G.dIndex]) {
         p.stun = G.now + 4.5; G.v.sprint = G.now + 8; G.v.duck = G.now + 4; G.stats.breaks++; mark('break', v.x, v.y, 'BROKE AWAY');   // ducks out of sight for a moment
         say('P' + p.id, BREAKS[P.mode === 'car' ? 1 : 0][Math.floor(Math.random() * 3)], 'w');
       }
@@ -432,7 +433,8 @@ export function createGame(vIndex, dIndex, hooks) {
     G.now += dt; G.energy = Math.min(100, G.energy + D.regen * dt);
     for (let i = G.later.length - 1; i >= 0; i--) if (G.later[i].t <= G.now) G.later.splice(i, 1)[0].f();
     if (G.now >= G.recT) { G.recT = G.now + .5; rec() }
-    updVillain(dt); if (!G.running) return;
+    if (G.drive) G.drive(dt); else updVillain(dt);   // the training case walks him along a fixed route
+    if (!G.running) return;
     updPolice(dt); updNpcs(dt);
     const v = G.v.mv, under = G.underground();
     // police eyes
