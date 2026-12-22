@@ -6,7 +6,7 @@ A 3D browser manhunt prototype. You are the **Ghost**: an invisible operator in 
 
 ## How to play
 
-New here? Press **START TRAINING** on the first screen (the button is highlighted until you finish it once). A colleague, Han Sol, plays the suspect on a fixed route from Gangnam E5 to E6, and nine short lessons cover the case file, the laptop, tagging, radio orders, hacking and TRACE, refreshing a fix, coffee, red lights and the arrest. A card shows what to do and why. The training has no grade or record, he does not break away, and until the last lesson you cannot run out of bandwidth or be locked out. **EXIT** on the card returns to the menu.
+New here? Click the **TRAINING** card on the first screen (highlighted until you finish it once). A colleague, Han Sol, plays the suspect on a fixed route from Gangnam E5 to E6, and nine short lessons cover the case file, the laptop, tagging, radio orders, hacking and TRACE, refreshing a fix, coffee, red lights and the arrest. A card shows what to do and why. The training has no grade or record, he does not break away, and until the last lesson you cannot run out of bandwidth or be locked out. **EXIT** on the card returns to the menu.
 
 1. Pick a suspect and a difficulty, then press **START OPERATION**.
 2. Click the **laptop** (or press Space) to lean in. The laptop runs GHOST_OS. Each tool is its own app, opened from the left dock or with keys **1-6**:
@@ -76,6 +76,9 @@ A catch is graded **S/A/B/C/D** against the suspect's par time (x1.15 on OPERATO
 | Choi Sungsu | Rides the subway, off every camera | Metro Scan |
 | Oh Taesik | Untraceable car, fast on highways | Spike Strip |
 | Park Changsu | Sewers and construction tunnels | Thermal Sat |
+| Baek Doyun | Three doubles wear his white coat; only he carries a red case | Gait Scan |
+
+**Baek Doyun's doubles** wander the blocks around him. Point at a white coat to zoom in (6x on his case) and look for the red case. Tagging a double counts as a wrong tag; he takes the coat off, and a new one turns up out of sight 25-40 s later. A patrol that passes a double stops for 5 s to check him, and about a third of the citizen tips point at a double. Gait Scan puts a light over the real one for 10 s.
 
 Other controls: **1-6** open a laptop app, **Esc** / right-click to lean back or cancel, **H** to turn hints on or off, **P** to pause.
 
@@ -161,6 +164,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **New suspect: Baek Doyun.** Body doubles in the same white coat, a red briefcase that gives him away in the zoom, the Gait Scan counter, a new `Wear_Case` model, and a CI check for the doubles. The suspect cards are now a 4-column grid and the training case is the last card.
 - **Training case.** Nine guided lessons with a scripted suspect, a lesson card, a pointer that shows him if you do not find him, and a closing list of what changes in a real case.
 - **Models and readability.** Room rebuilt with a brick wall, plank desk, sprung brass lamp, potted plant, books, headphones, phone, notebook, and a more detailed laptop, mug and radio. Smoother cars, taxis, SUVs, police cars, buses, people, trees, lamps and traffic lights, with light versions for distance. Each suspect has his own outfit parts. New hunt tracker with advice, room labels, cost previews, floating gauge numbers, digital zoom and lock-on, patrol routes with arrival times, radio order preview, pursuit and TRACE screen effects, visible drones, spike strips and shutters, bodycam arrest shot, and a debrief with map replay and grade bar. Fixed: phone-tap rings are now really green (they were drawn amber like citizen tips), the pursuit pill no longer covers TRACE, and the back button no longer covers the radio card.
 - **Fun pass.** Pursuits with sprinting, breakaways and lost contact; phone taps that hint where he is heading; clean tags refund bandwidth and TRACE; S-D grades with par times and four medals; best grade on the cards; sounds for tags, pursuits, phone taps, trace warnings and the result.
