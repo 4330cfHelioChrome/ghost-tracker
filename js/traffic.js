@@ -11,6 +11,8 @@ const surf = a => a.e.type === 'alley' || a.e.type === 'road' || a.e.type === 'h
 const phase = (n, now) => (now + n.id * 3.7) % CYCLE;
 const axisOf = l => Math.abs(l.ux) > Math.abs(l.uz) ? 0 : 1;
 export function signal(n, axis, now) { const p = phase(n, now) - axis * (GREEN + AMBER); return p < 0 || p >= GREEN + AMBER ? 'r' : p < GREEN ? 'g' : 'a' }
+// the light for people on foot: seconds left to cross (0 = red), and the share of the walk time that is left
+export function walkSignal(n, now) { const left = CYCLE - phase(n, now), go = left <= CYCLE - WALK0; return { left: go ? left : 0, share: go ? left / (CYCLE - WALK0) : 0 } }
 // lateral place of somebody on foot, to the right of the way he is going
 export const pedLat = n => n.e.type === 'alley' ? n.side * .3 : (n.side > 0 ? 1 : -1) * (ROAD_W[n.e.type] / 2 + 2.6 + Math.abs(n.side) / 4.5 * 2.6);
 
@@ -124,7 +126,7 @@ export function createTraffic(G, zoneF) {
     P.cutIn = cap(dot(P.legs[0], from) + (best.legs[0][0] === from ? 0 : 1)); P.cutOut = cap(dot(B, to) + (best.legs[best.legs.length - 1][0] === to ? 0 : 1));
   }
   function mayWalk(n, P, dist, loud) {
-    const N = P.J.n, left = CYCLE - phase(N, G.now); if (left > CYCLE - WALK0 || left < dist / n.spd + .4 || box[N.id].length) return false;
+    const N = P.J.n, { left } = walkSignal(N, G.now); if (!left || left < dist / n.spd + .4 || box[N.id].length) return false;
     return !loud.some(l => !l.foot && l.nodes.includes(N.id) && Math.hypot(l.x - N.x, l.z - N.y) < 60);
   }
   function stepPed(n, dt, loud) {
