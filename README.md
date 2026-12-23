@@ -111,6 +111,7 @@ js/laptop.js               GHOST_OS: multi-app laptop UI (map, CCTV, traffic, me
 js/guide.js                the hunt tracker: which step you are in and what to try next
 js/tutorial.js             the training case: Han Sol's route, the nine lessons and when each one is done
 js/paths.js                walking lines that bend around street furniture
+js/crowd.js                people giving way to each other
 js/audio.js                all sound: music, ambience and effects, synthesised with the Web Audio API
 js/debrief.js              end screen: map replay of the chase and the grade bar
 js/city3d.js               low-poly 3D city rendered from each hacked camera (streets, crowds, cars, neon, police)
@@ -177,6 +178,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **People give way to each other.** Passers-by step aside before they meet instead of walking through one another, the suspect or his doubles, and stay clear of street furniture while they do (`js/crowd.js`).
 - **People walk around things.** Passers-by, suspects and doubles no longer pass through pavement tables, food tents, bus stops, metro entrances, planters, signs or trees: each walking line bends around whatever stands on it (`js/paths.js`). Tables and planters no longer sit inside metro entrances.
 - **Monochrome interface.** Menu, laptop, desk labels, case file, radio screen, debrief and favicon now use one ink on black, in the style of [Pulsar](https://github.com/4330cfHelioChrome/pulsar): Syne headlines, JetBrains Mono text, hairlines, and inversion for whatever matters now. The first screen is a plain two-column menu with a suspect list. Only camera pictures, the 3D room and the suspect's outfit keep their colour. Also fixed: the COFFEE label on the desk flickered.
 - **Sound.** Rain on the cafe window, street and traffic noise through each camera, music that follows the hunt, radio voices, a sound for every tool and prop, and a sound panel with three sliders and a mute key (**M**). See [Sound](#sound).
