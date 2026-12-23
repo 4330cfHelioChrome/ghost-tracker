@@ -54,7 +54,7 @@ So narrow the area first with the tools that make no trace:
 
 ### Pursuit
 
-When a pursuit starts, the CCTV app switches to the dashcam of the patrol that is on him, and back to your last view when it ends. If you open something else meanwhile, it stays. Clicks on the picture are ignored for the first 0.7 s, so the switch cannot cause a wrong tag.
+When a pursuit starts, the CCTV app switches to the dashcam of the patrol that is on him, and back to your last view when it ends. If you open something else meanwhile, it stays. Clicks on the picture are ignored for the first 0.7 s, so the switch cannot cause a wrong tag. On that dashcam a frame marks him with his distance while he is on the street ahead; if he is off to one side or behind, a label says which way. The marker goes away as soon as the officers lose sight of him.
 
 When a patrol spots him, a **PURSUIT** starts (flashing bar on top, pulsing ring on the map). He sprints (x1.3) and the patrol drives straight at him. Once per pursuit, as the patrol closes in, he may break away (35/50/65% by difficulty): the patrol is shaken off for 4.5 s and he ducks out of sight for 4 s. Unseen for 3 s, the pursuit is lost and you have to find him again on the cameras. Traffic zones, spike strips and nets slow him down during a chase.
 
@@ -183,6 +183,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **Suspect marker.** In a pursuit the chasing patrol's dashcam frames him, or says which side he is on.
 - **Pursuit dashcam.** The chasing patrol's dashcam comes up by itself when a pursuit starts.
 - **Dashcam lesson.** The training case now has ten lessons: after the radio order you look through the dashcam of the patrol you sent.
 - **Patrol dashcams.** See through the windscreen of P1, P2 and P3 (V, or the buttons in the CCTV app) and tag him from there. They are free and stay on while CCTV is locked. Patrol cars now steer round corners, and a parked one faces a street.
