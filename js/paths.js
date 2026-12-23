@@ -55,10 +55,14 @@ export function createPaths(segs) {
     for (let r = 0; r < 4; r += .25) for (let k = 0; k < (r ? 12 : 1); k++) { const a = k / 12 * 6.283, p = [x + Math.cos(a) * r, z + Math.sin(a) * r]; if (!hit(p[0], p[1])) return p }
     return [x, z];
   }
-  // cutting a corner between two streets: slip around posts and trunks
+  // off the walking lines (corners between two streets): slip around whatever is there, by the shortest way out
   function slide(p) {
-    const o = hit(p.x, p.z, .25); if (!o || o.hx || o.hz) return;
-    const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz) || 1, R = o.r + .25; p.x = o.x + dx / d * R; p.z = o.z + dz / d * R;
+    const o = hit(p.x, p.z, .25); if (!o) return;
+    const dx = p.x - o.x, dz = p.z - o.z, a = dx * o.c - dz * o.s, b = dx * o.s + dz * o.c, ca = Math.max(-o.hx, Math.min(o.hx, a)), cb = Math.max(-o.hz, Math.min(o.hz, b)), d = Math.hypot(a - ca, b - cb), R = o.r + .25;
+    let na, nb;
+    if (d > .001) { na = ca + (a - ca) / d * R; nb = cb + (b - cb) / d * R }
+    else if (o.hx - Math.abs(a) < o.hz - Math.abs(b)) { na = (a < 0 ? -1 : 1) * (o.hx + R); nb = b } else { na = a; nb = (b < 0 ? -1 : 1) * (o.hz + R) }
+    p.x = o.x + na * o.c + nb * o.s; p.z = o.z - na * o.s + nb * o.c;
   }
   return { solids, add, hit, walk, open, slide };
 }
