@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { nodes, edges, camBasis, riverY, rng, nid, COLS, ROWS } from './sim.js';
 import { createPaths } from './paths.js';
+import { createCrowd } from './crowd.js';
 
 const ROAD_W = { alley: 5, road: 10, hwy: 14 };
 const SKIN = [0xd9b08c, 0xc69774, 0xe8c4a2, 0xb5835f, 0xa0704f];
@@ -969,7 +970,7 @@ export function createCity(kitRoot) {
   const vis = [];
   function glide(i, x, z, yaw, cap, dt) {
     let S = vis[i];
-    if (!S || dt <= 0) { vis[i] = { x, z, yaw }; return vis[i] }
+    if (!S || !(S.x === S.x) || dt <= 0) { vis[i] = Object.assign(S || {}, { x, z, yaw }); return vis[i] }
     const dx = x - S.x, dz = z - S.z, d = Math.hypot(dx, dz), m = cap * dt;
     if (d > 60) { S.x = x; S.z = z; S.yaw = yaw; return S }
     const k = d > m ? m / d : 1; S.x += dx * k; S.z += dz * k;
@@ -987,6 +988,24 @@ export function createCity(kitRoot) {
     const w = paths.walk(e, side, alley ? sg * Math.abs(lat) : Math.abs(lat), (fwd ? t : 1 - t) * e.len), k = side * (fwd ? 1 : -1);
     f.lat = w.off * k; f.yaw += Math.atan(-w.slope * side); return f;
   }
+  // where everybody on foot stands this frame. The suspect and his doubles keep their line; passers-by step around them
+  const crowd = createCrowd(paths), body = (id, e, from, to, t, lat, v, mem) => {
+    const f = footFrame(e, from, to, t, lat), dir = from === e.a ? 1 : -1;
+    return { id, f, e, w: ROAD_W[e.type], alley: e.type === 'alley', dir, along: (dir > 0 ? t : 1 - t) * e.len, lat: f.lat * dir, want: lat * dir, v: v * dir, x: f.x + f.rx * f.lat, z: f.z + f.rz * f.lat, dx: f.dx, dz: f.dz, rx: f.rx, rz: f.rz, fixed: !mem, mem };
+  };
+  const footLat = type => type === 'alley' ? .6 : ROAD_W[type] / 2 + 3.4;
+  function placeWalkers(G, dt) {
+    const list = [], still = [];
+    G.npcs.forEach((n, i) => { if (n.car) return; const lat = n.e.type === 'alley' ? n.side * .3 : (n.side > 0 ? 1 : -1) * (ROAD_W[n.e.type] / 2 + 2.6 + Math.abs(n.side) / 4.5 * 2.6); list.push(body(i, n.e, n.from, n.to, Math.min(1, n.t), lat, G.now >= n.wait ? n.spd : 0, vis[i] || (vis[i] = { x: NaN }))) });
+    const own = G.P.mode !== 'car' && !G.v.mounted && !G.underground() ? [G.v.mv] : []; for (const d of G.doubles) own.push(d.mv);
+    own.forEach((mv, k) => { if (mv.e && ROAD_W[mv.e.type]) still.push(body(1000 + k, mv.e, mv.from, mv.to, Math.min(1, mv.t), footLat(mv.e.type), 5, null)); else still.push({ x: mv.x, z: mv.y, fixed: true }) });
+    crowd.giveWay(list.concat(still.filter(b => b.e)), dt);
+    for (const b of list) {
+      const n = G.npcs[b.id], d = b.mem.dodge * b.dir; b.mem = null;
+      const turn = vis[b.id].turn * b.dir, S = glide(b.id, b.x + b.rx * d, b.z + b.rz * d, b.f.yaw - Math.atan(turn / Math.max(2, n.spd)), n.spd * 1.8 + 2, dt); paths.slide(S);
+    }
+    crowd.apart(list.map(b => vis[b.id]).concat(still));
+  }
   const limb = (I, swing, x, y) => { tmp.makeTranslation(x, y, 0); m4.copy(base).multiply(tmp); tmp.makeRotationX(swing); m4.multiply(tmp); return I.add(m4) };
   const joint = (I, up, x, y, d, bend) => { tmp.makeRotationX(up).setPosition(x, y, 0); m4.copy(base).multiply(tmp); tmp.makeRotationX(bend).setPosition(0, d, 0); m4.multiply(tmp); return I.add(m4) };   // lower half of a limb
   const glowAt = (M, k, x, z, yaw, sx, sz, fwd) => { O3.position.set(x + Math.sin(yaw) * fwd, .07, z + Math.cos(yaw) * fwd); O3.rotation.set(0, yaw, 0); O3.scale.set(sx, 1, sz); O3.updateMatrix(); M.setMatrixAt(k, O3.matrix) };
@@ -1001,7 +1020,7 @@ export function createCity(kitRoot) {
     const drawCar = (kind, m, x, z, c, dist) => { const set = cars[kind]; let I = set.lo && near(x, z) > NEAR_CAR * NEAR_CAR ? set.lo : set.hi, id = I.add(m); if (id < 0 && set.lo && I === set.hi) { I = set.lo; id = I.add(m) } I.tint(id, 'Paint_Tint', c); if (id >= 0 && I === set.hi && WHEEL[kind]) addWheels(kind, m, dist || 0); return id };
     for (const p of parkedCars) if (seen(p.x, p.z, 420) && !onStage(p.x, p.z)) drawCar(p.kind, p.m, p.x, p.z, p.c);
     const dt = lastT == null ? 0 : Math.min(.25, Math.max(0, time - lastT)); lastT = time;
-    let bn = 0;
+    let bn = 0; placeWalkers(G, dt);
     for (let i = 0; i < G.npcs.length; i++) {
       const n = G.npcs[i], f = edgeFrame(n.e, n.from, n.to, Math.min(1, n.t)), L = looks[i % looks.length];
       if (n.car) {
@@ -1016,8 +1035,7 @@ export function createCity(kitRoot) {
         carPos.push({ x: gx, z: gz, y: .9, kind });
       } else {
         if (pedPos.length >= MAXP) continue;
-        const off = n.e.type === 'alley' ? n.side * .3 : (n.side > 0 ? 1 : -1) * (ROAD_W[n.e.type] / 2 + 2.6 + Math.abs(n.side) / 4.5 * 2.6);
-        const F = footFrame(n.e, n.from, n.to, Math.min(1, n.t), off), S = glide(i, F.x + F.rx * F.lat, F.z + F.rz * F.lat, F.yaw, n.spd * 1.8 + 2, dt); paths.slide(S); const x = S.x, z = S.z;
+        const S = vis[i], x = S.x, z = S.z;
         if (!seen(x, z, 260) || onStage(x, z)) continue;
         const hi = ppl.hi.head.n < NP && near(x, z) < NEAR_PED * NEAR_PED, B = hi ? ppl.hi : ppl.lo, s = L.scale, walking = G.now >= n.wait;
         const run = n.spd > 5.2, A = walking ? .34 + n.spd * .06 : 0, g = gait(time * stepRate(n.spd, A || 1, run ? 11 : 8.5) + L.phase, A, run), text = hi && !L.umb && (walking ? L.texting : L.phone);
@@ -1078,7 +1096,7 @@ export function createCity(kitRoot) {
     suspect.visible = !under; officers.hide();
     if (suspect.visible) {
       const car = G.P.mode === 'car', type = mv.e ? mv.e.type : 'alley';
-      const f = !mv.e ? null : car || v.mounted ? edgeFrame(mv.e, mv.from, mv.to, 0) : footFrame(mv.e, mv.from, mv.to, Math.min(1, mv.t), type === 'alley' ? .6 : ROAD_W[type] / 2 + 3.4); if (f) suspect.userData.yaw = f.yaw;
+      const f = !mv.e ? null : car || v.mounted ? edgeFrame(mv.e, mv.from, mv.to, 0) : footFrame(mv.e, mv.from, mv.to, Math.min(1, mv.t), footLat(type)); if (f) suspect.userData.yaw = f.yaw;
       const lat = !f ? 0 : car ? 2.5 : v.mounted ? (type === 'alley' ? .8 : ROAD_W[type] / 2 - 1) : f.lat;
       suspect.position.set(mv.x + (f ? f.rx * lat : 0), car || type === 'alley' || v.mounted ? .03 : .16, mv.y + (f ? f.rz * lat : 0)); suspect.rotation.y = suspect.userData.yaw || 0;
       for (const id in wear) for (const g of wear[id]) g.visible = id === G.P.id && !G.disguised();
@@ -1096,7 +1114,7 @@ export function createCity(kitRoot) {
     } else suspectPos = null;
     doubles.forEach((D, i) => {
       const d = G.doubles[i], g = D.g; D.pos = null; g.visible = !!d && !stage3 && seen(d.mv.x, d.mv.y, 260); if (!g.visible) return;
-      const mv = d.mv, type = mv.e ? mv.e.type : 'alley', f = mv.e ? footFrame(mv.e, mv.from, mv.to, Math.min(1, mv.t), type === 'alley' ? .6 : ROAD_W[type] / 2 + 3.4) : null, lat = f ? f.lat : 0; if (f) g.rotation.y = f.yaw;
+      const mv = d.mv, type = mv.e ? mv.e.type : 'alley', f = mv.e ? footFrame(mv.e, mv.from, mv.to, Math.min(1, mv.t), footLat(type)) : null, lat = f ? f.lat : 0; if (f) g.rotation.y = f.yaw;
       g.position.set(mv.x + (f ? f.rx * lat : 0), type === 'alley' ? .03 : .16, mv.y + (f ? f.rz * lat : 0));
       D.skirt.visible = !d.exposed; for (const m of D.shirts) m.color.set(d.exposed ? 0x59616b : G.P.color).multiplyScalar(d.exposed ? 1 : 1.5);
       const mov = mv.e && G.now >= d.wait, o = gait(time * 10 + i * 2, mov ? .75 : 0, true); pose(D.limb2, mov ? o : null); if (mov) g.position.y -= o.drop;
