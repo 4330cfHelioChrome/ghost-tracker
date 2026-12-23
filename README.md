@@ -118,7 +118,7 @@ js/debrief.js              end screen: map replay of the chase and the grade bar
 js/city3d.js               low-poly 3D city rendered from each hacked camera (streets, crowds, cars, neon, police)
 js/props.js                canvas textures for the case file paper and the walkie-talkie LCD
 blender/build_bundle.py    generates every low-poly room prop with Blender's Python API (bpy)
-blender/build_street.py    generates the street kit for the CCTV city (cars, taxi, bus, police car, people, lamps, traffic lights, poles, trees, metro entrances, street-food tents, guard rails, CCTV masts...)
+blender/build_street.py    generates the street kit for the CCTV city (cars, taxi, bus, police car, people, lamps, traffic lights, pedestrian lights, poles, trees, metro entrances, street-food tents, guard rails, CCTV masts...)
 assets/ghost_tracker_bundle.blend   the Blender object bundle (one collection per prop group)
 assets/room.glb            glTF export of the bundle
 assets/room.json           the same GLB as base64 inside JSON (what the web page loads)
@@ -179,6 +179,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **Lights for people.** Every zebra crossing has a new pedestrian light on both kerbs: red man, green man, and a green bar that runs down with the walk time. The green man flashes for the last 4 seconds. They follow the same cycle people obey.
 - **Cars and people share the street.** Junctions now run a 32 s signal cycle with a walk phase. Cars stop at the line, keep their distance and give way when turning; people wait at the kerb and use the zebra. Patrols do not stop for lights: they take the centre line, and people get out of their way (`js/traffic.js`).
 - **People give way to each other.** Passers-by step aside before they meet instead of walking through one another, the suspect or his doubles, and stay clear of street furniture while they do (`js/crowd.js`).
 - **People walk around things.** Passers-by, suspects and doubles no longer pass through pavement tables, food tents, bus stops, metro entrances, planters, signs or trees: each walking line bends around whatever stands on it (`js/paths.js`). Tables and planters no longer sit inside metro entrances.
