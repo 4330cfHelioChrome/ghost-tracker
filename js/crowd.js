@@ -18,10 +18,10 @@ export function createCrowd(paths) {
     for (const l of byEdge.values()) {
       if (l.length < 2) continue;
       l.sort((p, q) => p.along - q.along); const pairs = [];
-      for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length && l[j].along - l[i].along < 14; j++) {
+      for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length && l[j].along - l[i].along < 20; j++) {
         const p = l[i], q = l[j]; if (p.fixed && q.fixed || Math.abs(p.lat - q.lat) > 3) continue;
-        const gap = q.along - p.along, closing = Math.max(0, p.v - q.v), k = 1 - Math.max(0, gap - 1) / (closing * .7 + .4); if (k <= 0) continue;
-        const d = p.want - q.want, sg = Math.abs(d) > .01 ? Math.sign(d) : p.id < q.id ? 1 : -1; pairs.push([p, q, sg, ROOM * k * k * (3 - 2 * k)]);
+        const gap = q.along - p.along, closing = Math.max(0, p.v - q.v), k = 1 - Math.max(0, gap - (p.wide || q.wide ? 4 : 1)) / (closing * .7 + .4); if (k <= 0) continue;
+        const d = p.want - q.want, sg = Math.abs(d) > .01 ? Math.sign(d) : p.id < q.id ? 1 : -1; pairs.push([p, q, sg, (p.wide || q.wide ? 1.55 : ROOM) * k * k * (3 - 2 * k)]);
       }
       for (let n = 0; n < 5 && pairs.length; n++) for (const [p, q, sg, room] of pairs) {
         let miss = room - sg * (p.lat + p.goal - q.lat - q.goal); if (miss <= .01) continue;
@@ -36,12 +36,12 @@ export function createCrowd(paths) {
   function apart(list) {
     cells.clear(); const put = (p, i) => { const k = Math.floor(p.x / 2) * 100003 + Math.floor(p.z / 2); const c = cells.get(k); if (c) c.push(i); else cells.set(k, [i]) }; list.forEach(put);
     const move = (p, x, z) => { if (p.fixed || paths.hit(x, z, .22)) return false; p.x = x; p.z = z; return true };
-    for (let n = 0; n < 3; n++) list.forEach((p, i) => {
+    for (let n = 0; n < 5; n++) list.forEach((p, i) => {
       const cx = Math.floor(p.x / 2), cz = Math.floor(p.z / 2);
       for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const j of cells.get((cx + a) * 100003 + cz + b) || []) {
         if (j <= i) continue; const q = list[j]; let dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz); if (d >= TOUCH) continue;
         if (d < .01) { dx = Math.cos(i); dz = Math.sin(i); d = 1; } const m = TOUCH - Math.hypot(p.x - q.x, p.z - q.z), ux = dx / d, uz = dz / d, h = p.fixed || q.fixed ? m : m / 2;
-        const A = move(p, p.x + ux * h, p.z + uz * h), B = move(q, q.x - ux * (A ? h : m), q.z - uz * (A ? h : m)); if (A && !B) move(p, p.x + ux * (m - h), p.z + uz * (m - h));
+        const A = move(p, p.x + ux * h, p.z + uz * h), B = move(q, q.x - ux * (A ? h : m), q.z - uz * (A ? h : m)); if (A && !B) move(p, p.x + ux * (m - h), p.z + uz * (m - h)); if (!A && !B) move(q, q.x + uz * m, q.z - ux * m) || move(p, p.x + uz * m, p.z - ux * m);   // both against something: slip sideways
       }
     });
   }
