@@ -307,7 +307,7 @@ export function createGame(vIndex, dIndex, hooks) {
     const mv = p.mv, dir = (a, b) => { const x = nodes[b].x - nodes[a].x, y = nodes[b].y - nodes[a].y, l = Math.hypot(x, y); return [x / l, y / l] };
     if (mv.e) return p.face = dir(mv.from, mv.to);
     const was = p.face || [(W / 2 - mv.x) / W, (H / 2 - mv.y) / H]; let best = was, bd = -9;
-    for (const a of adj[mv.from]) if (a.e.type === 'road' || a.e.type === 'hwy') { const d = dir(mv.from, a.to), k = d[0] * was[0] + d[1] * was[1]; if (k > bd) { bd = k; best = d } }
+    for (const a of adj[mv.from]) if (nodes[mv.from].road ? a.e.type === 'road' || a.e.type === 'hwy' : a.e.type === 'alley') { const d = dir(mv.from, a.to), k = d[0] * was[0] + d[1] * was[1]; if (k > bd) { bd = k; best = d } }
     return best;
   };
   for (const p of G.police) p.dash = { node: 'P' + p.id, p, start: 0, ready: 0, until: Infinity, hits: [] };
