@@ -49,6 +49,22 @@ for (const wait of [0.5, 4, 15]) for (let k = 0; k < 10; k++) {
     if (!k) console.log(`ok   training, ${wait}s per lesson: caught at ${G.now.toFixed(1)}s, ${unseen} tries without a view`);
   } catch (e) { failures++; console.error(`FAIL training (${wait}s): ${e.stack}`) }
 }
+// dashcams: free, open during a TRACE lock, looking down a street, and good for a tag
+{
+  const G = S.createGame(0, 0, hooks), bad = m => { failures++; console.error('FAIL dashcam: ' + m) }; let off = 0, seen = 0;
+  for (let i = 0; i < 20 * 120; i++) {
+    G.running = true; G.step(.05);
+    for (const p of G.police) {
+      if (i % 200 === 0) p.order = Math.floor(Math.random() * S.nodes.length);
+      const n = G.cam(p.dash.node), b = S.camBasis(n); if (![n.heading, b.x, b.y].every(Number.isFinite) || Math.hypot(b.x - p.mv.x, b.y - p.mv.y) > .01) off++;
+      if (!p.mv.e && !S.adj[p.mv.from].some(a => { const m = S.nodes[a.to], q = S.nodes[p.mv.from]; return Math.abs(Math.atan2(m.y - q.y, m.x - q.x) - n.heading) < .01 })) off++;
+      seen += G.feedVisible(p.dash);
+    }
+  }
+  if (off) bad(off + ' frames off the car or facing no street');
+  G.traceLock = G.now + 20; const e = G.energy, t = G.trace, v = G.v.mv; G.lastTag = null; G.tag(G.police[1].dash, { kind: 'v' });
+  if (!G.lastKnown || G.lastKnown.x !== v.x || G.energy < e || G.trace > t) bad('a tag must give a fix and cost nothing'); else console.log('ok   dashcams, suspect in view for ' + (seen / 20).toFixed(0) + 's of 120s');
+}
 // traffic: nobody is run over, cars do not drive through each other, and nothing gets stuck
 {
   const G = S.createGame(0, 0, hooks), cars = G.npcs.filter(n => n.car), people = G.npcs.filter(n => !n.car); let hit = 0, crash = 0, waited = 0, longest = 0; const still = new Map();
