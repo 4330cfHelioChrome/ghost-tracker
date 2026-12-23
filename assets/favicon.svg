@@ -1,10 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Ghost Tracker favicon: a ghost whose eye is a CCTV lens, in the muted GHOST_OS palette -->
-  <rect width="64" height="64" rx="14" fill="#13171b"/>
-  <rect x="1.5" y="1.5" width="61" height="61" rx="12.5" fill="none" stroke="#8fb3cc" stroke-opacity=".35" stroke-width="2"/>
-  <path d="M14 52V29a18 18 0 0 1 36 0v23l-6-5-6 5-6-5-6 5-6-5z" fill="#d3d9de"/>
-  <circle cx="32" cy="29" r="9" fill="#13171b"/>
-  <circle cx="32" cy="29" r="5.5" fill="#8fb3cc"/>
-  <circle cx="34" cy="27" r="1.8" fill="#d3d9de"/>
-  <circle cx="44" cy="14" r="3" fill="#cf6f6f"/>
+  <!-- Ghost Tracker favicon: a ghost whose eye is a CCTV lens, one ink on black -->
+  <rect width="64" height="64" rx="0" fill="#090909"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="0" fill="none" stroke="#eceae4" stroke-opacity=".35" stroke-width="2"/>
+  <path d="M14 52V29a18 18 0 0 1 36 0v23l-6-5-6 5-6-5-6 5-6-5z" fill="#eceae4"/>
+  <circle cx="32" cy="29" r="9" fill="#090909"/>
+  <circle cx="32" cy="29" r="5.5" fill="#eceae4"/>
+  <circle cx="34" cy="27" r="1.8" fill="#090909"/>
 </svg>
