@@ -177,7 +177,7 @@ export function createGame(vIndex, dIndex, hooks) {
   // paid doubles: same coat, same walk, no red case. They wander the blocks around him
   for (let i = 0; i < (P.doubles || 0); i++) { G.doubles.push({ i, mv: mover(sn), wait: 0, exposed: false, back: 0 }); placeDouble(G.doubles[i], 200) }
   function placeDouble(d, r) {
-    const v = G.v.mv, c = nodes.filter(n => !n.ex && adj[n.id].some(a => onFoot(a.e)) && Math.hypot(n.x - v.x, n.y - v.y) < r && Math.hypot(n.x - v.x, n.y - v.y) > 40 && !G.feeds.some(f => camSees(nodes[f.node], n.x, n.y)));
+    const v = G.v.mv, c = nodes.filter(n => !n.ex && adj[n.id].some(a => onFoot(a.e)) && Math.hypot(n.x - v.x, n.y - v.y) < r && Math.hypot(n.x - v.x, n.y - v.y) > 40 && !watched(n.x, n.y));
     if (!c.length) return false; d.mv = mover(c[Math.floor(Math.random() * c.length)].id); d.exposed = false; d.wait = 0; return true;
   }
   function onFoot(e) { return e.type === 'road' || e.type === 'alley' }
@@ -186,7 +186,7 @@ export function createGame(vIndex, dIndex, hooks) {
   function updDoubles(dt) {
     for (const d of G.doubles) {
       const mv = d.mv, v = G.v.mv;
-      if (d.exposed && G.now > d.back && !G.feeds.some(f => camSees(nodes[f.node], mv.x, mv.y))) placeDouble(d, 260);
+      if (d.exposed && G.now > d.back && !watched(mv.x, mv.y)) placeDouble(d, 260);
       if (G.now < d.wait) continue;
       if (!mv.e) {   // drifts along with him, never straight back
         const o = adj[mv.from].filter(a => onFoot(a.e) && !nodes[a.to].ex), far = Math.hypot(mv.x - v.x, mv.y - v.y) > 220;
@@ -301,6 +301,23 @@ export function createGame(vIndex, dIndex, hooks) {
   const pCost = e => { const s = pBase(e); return s ? e.len / s : Infinity };
   // the patrol a radio order would go to, and the way any patrol will drive: drawn on the map so orders are predictable
   G.nearestPatrol = node => { let best = null, bd = 1e9; G.police.forEach(p => { const d = Math.hypot(p.mv.x - node.x, p.mv.y - node.y) + (p.order != null ? 150 : 0); if (d < bd) { bd = d; best = p } }); return best };
+  // Dashcams. A patrol's camera is police property: no bandwidth, no TRACE, never locked, but it only sees what the car faces.
+  // `dash` is the feed (same shape as a hacked one), G.cam(key) the camera behind any feed: a junction id, or 'P1' to 'P3'.
+  G.heading = p => {   // unit vector the car points along; a parked car turns to the nearest street instead of facing a wall
+    const mv = p.mv, dir = (a, b) => { const x = nodes[b].x - nodes[a].x, y = nodes[b].y - nodes[a].y, l = Math.hypot(x, y); return [x / l, y / l] };
+    if (mv.e) return p.face = dir(mv.from, mv.to);
+    const was = p.face || [(W / 2 - mv.x) / W, (H / 2 - mv.y) / H]; let best = was, bd = -9;
+    for (const a of adj[mv.from]) if (a.e.type === 'road' || a.e.type === 'hwy') { const d = dir(mv.from, a.to), k = d[0] * was[0] + d[1] * was[1]; if (k > bd) { bd = k; best = d } }
+    return best;
+  };
+  for (const p of G.police) p.dash = { node: 'P' + p.id, p, start: 0, ready: 0, until: Infinity, hits: [] };
+  G.cam = key => {
+    const p = typeof key === 'string' && G.police[key.slice(1) - 1]; if (!p) return nodes[key];
+    const f = G.heading(p), { x, y } = p.mv, near = nearestNode(x, y);
+    return { ...near, id: key, camId: key + ' DASHCAM', dash: p, camPos: [x, y], heading: Math.atan2(f[1], f[0]), x: x + f[0] * CAM.back, y: y + f[1] * CAM.back };
+  };
+  G.speed = p => p.mv.e && G.now >= p.stun ? pBase(p.mv.e) : 0;
+  function watched(x, y) { return G.feeds.some(f => camSees(nodes[f.node], x, y)) || (G.cam ? G.police.some(p => camSees(G.cam(p.dash.node), x, y)) : false) }   // could the player be looking there right now?
   G.patrolTarget = p => G.chase && G.chase.p === p ? G.v.mv.to : p.order != null ? p.order : G.lastKnown ? G.lastKnown.node : null;
   G.route = (p, target) => {
     const mv = p.mv, from = mv.e ? mv.to : mv.from; let eta = mv.e ? (1 - Math.min(1, mv.t)) * pCost(mv.e) : 0; const pts = [[nodes[from].x, nodes[from].y]];
@@ -341,21 +358,21 @@ export function createGame(vIndex, dIndex, hooks) {
   }
   G.feedVisible = (f) => {   // what a feed currently sees of the suspect
     if (G.underground() || f.ready > G.now) return false;
-    const v = G.v.mv; return camSees(nodes[f.node], v.x, v.y);
+    const v = G.v.mv; return camSees(G.cam(f.node), v.x, v.y);
   };
   G.tag = (f, hit) => {
     if (!G.running || f.ready > G.now) return;
     if (hit && hit.kind === 'v') {
       G.stats.tags++; const v = G.v.mv; setKnown(v.x, v.y, 'tag');
       if (G.lastTag && G.lastTag.f === f && G.now - G.lastTag.t < 8) { G.lastTag.t = G.now; hooks && hooks.onTag && hooks.onTag(true); return }   // fix refreshed quietly
-      G.lastTag = { f, t: G.now };
+      G.lastTag = { f, t: G.now }; const from = G.cam(f.node).camId;
       G.energy = Math.min(100, G.energy + 6); G.trace = Math.max(0, G.trace - 8);   // a clean tag pays back: HQ masks the session
-      mark('tag', v.x, v.y, nodes[f.node].camId);
-      say('HQ', 'Tag confirmed on ' + nodes[f.node].camId + '. Patrols are moving to ' + place(nodes[G.lastKnown.node]) + '.', 'b');
+      mark('tag', v.x, v.y, from);
+      say('HQ', 'Tag confirmed on ' + from + '. Patrols are moving to ' + place(nodes[G.lastKnown.node]) + '.', 'b');
       hooks && hooks.onTag && hooks.onTag(true);
     } else {
       const dbl = hit && hit.kind === 'd' ? G.doubles[hit.i] : null; if (dbl) expose(dbl);
-      mark('miss', nodes[f.node].x, nodes[f.node].y, 'WRONG'); G.stats.miss++; G.energy = Math.max(0, G.energy - 8); addTrace(TRACE.miss);
+      mark('miss', G.cam(f.node).x, G.cam(f.node).y, 'WRONG'); G.stats.miss++; G.energy = Math.max(0, G.energy - 8); addTrace(TRACE.miss);
       if (dbl) say('HQ', 'That is one of his doubles. He is taking the coat off. The real one carries a red case.', 'w');
       else say('HQ', 'Negative, that is a civilian. Facial match failed. Do not waste our bandwidth.', 'w');
       hooks && hooks.onTag && hooks.onTag(false);
