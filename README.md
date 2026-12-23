@@ -6,13 +6,13 @@ A 3D browser manhunt prototype. You are the **Ghost**: an invisible operator in 
 
 ## How to play
 
-New here? Click **TRAINING** on the first screen (outlined until you finish it once). A colleague, Han Sol, plays the suspect on a fixed route from Gangnam E5 to E6, and nine short lessons cover the case file, the laptop, tagging, radio orders, hacking and TRACE, refreshing a fix, coffee, red lights and the arrest. A card shows what to do and why. The training has no grade or record, he does not break away, and until the last lesson you cannot run out of bandwidth or be locked out. **EXIT** on the card returns to the menu.
+New here? Click **TRAINING** on the first screen (outlined until you finish it once). A colleague, Han Sol, plays the suspect on a fixed route from Gangnam E5 to E6, and ten short lessons cover the case file, the laptop, tagging, radio orders, patrol dashcams, hacking and TRACE, refreshing a fix, coffee, red lights and the arrest. A card shows what to do and why. The training has no grade or record, he does not break away, and until the last lesson you cannot run out of bandwidth or be locked out. **EXIT** on the card returns to the menu.
 
 1. Pick a suspect and a difficulty, then press **START**.
 2. Click the **laptop** (or press Space) to lean in. The laptop runs GHOST_OS. Each tool is its own app, opened from the left dock or with keys **1-6**:
    - **City Map (1)**: full-screen city map with police, cameras, stations, tips and your last fix. It never shows the suspect.
    - **CCTV (2)**: camera network minimap on the left. Click a camera to hack it. The live 3D feed fills the main view, with up to 3 more feeds as thumbnails (click one to swap it in).
-   - **Patrol dashcams (V)**: the P1-P3 buttons in the CCTV app, or a click on a patrol in the City Map, put that car's dashcam on the main screen. **V** steps through them, starting with the patrol that is chasing him. They cost nothing, raise no TRACE and keep working while CCTV is locked, but only show what the car is facing. You can tag him on them like on any feed; a wrong tag still costs 8 bandwidth and 10 TRACE.
+   - **Patrol dashcams (V)**: the P1-P3 buttons in the CCTV app, or a click on a patrol in the City Map, put that car's dashcam on the main screen. **V** steps through them, starting with the patrol that is chasing him, or else the one you sent out last. They cost nothing, raise no TRACE and keep working while CCTV is locked, but only show what the car is facing. You can tag him on them like on any feed; a wrong tag still costs 8 bandwidth and 10 TRACE.
    - **Tagging**: find the person (or car) wearing the color from the case file and click them on the main feed. The **TARGET** swatch under the feed list shows the color and outfit to look for. Patrols then chase that fix. A wrong tag costs 8 bandwidth.
    - **Traffic (3)**: traffic map with live car density and signal heads. Click a junction to freeze its lights.
    - **Metro (4)**: schematic of subway lines A and B with live trains. Click a station to lock it.
@@ -111,7 +111,7 @@ js/main.js                 3D scene: loads the model, camera views, raycasting, 
 js/sim.js                  game simulation: city graph, suspect AI, police, pedestrians, tools
 js/laptop.js               GHOST_OS: multi-app laptop UI (map, CCTV, traffic, metro, ops, intel) drawn to the screen canvas
 js/guide.js                the hunt tracker: which step you are in and what to try next
-js/tutorial.js             the training case: Han Sol's route, the nine lessons and when each one is done
+js/tutorial.js             the training case: Han Sol's route, the ten lessons and when each one is done
 js/paths.js                walking lines that bend around street furniture
 js/traffic.js              signals, car following, junction turns and zebra crossings
 js/crowd.js                people giving way to each other
@@ -181,6 +181,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **Dashcam lesson.** The training case now has ten lessons: after the radio order you look through the dashcam of the patrol you sent.
 - **Patrol dashcams.** See through the windscreen of P1, P2 and P3 (V, or the buttons in the CCTV app) and tag him from there. They are free and stay on while CCTV is locked. Patrol cars now steer round corners, and a parked one faces a street.
 - **Lights for people.** Every zebra crossing has a new pedestrian light on both kerbs: red man, green man, and a green bar that runs down with the walk time. The green man flashes for the last 4 seconds. They follow the same cycle people obey.
 - **Cars and people share the street.** Junctions now run a 32 s signal cycle with a walk phase. Cars stop at the line, keep their distance and give way when turning; people wait at the kerb and use the zebra. Patrols do not stop for lights: they take the centre line, and people get out of their way (`js/traffic.js`).
@@ -191,7 +192,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 - **People and cars.** Knees and elbows bend, and steps follow walking speed. Passers-by now differ in build, hair, jackets, coats, skirts, hats, masks and bags; some check a phone or hold an umbrella. New vehicles: delivery truck, van, city car and delivery rider. Wheels roll and show their alloy rims (they used to be hidden behind a black disc). Doyun's case now hangs from his hand, and street light no longer washes over shoes and tyres.
 - **Buildings.** All 154 houses had their walls facing inwards, so cameras looked through the front and saw the back wall from inside. They now face the street. Shops are real rooms behind glass (shelves, counters, guests), with raised signboards, pillars and street doors for the upper floors. Houses differ in paint and window pattern, tall ones step back near the top, and concrete fins, columns and pilasters add relief. CAM-29 no longer hangs inside a house.
 - **New suspect: Baek Doyun.** Body doubles in the same white coat, a red briefcase that gives him away in the zoom, the Gait Scan counter, a new `Wear_Case` model, and a CI check for the doubles. The suspect cards are now a 4-column grid and the training case is the last card.
-- **Training case.** Nine guided lessons with a scripted suspect, a lesson card, a pointer that shows him if you do not find him, and a closing list of what changes in a real case.
+- **Training case.** Guided lessons with a scripted suspect, a lesson card, a pointer that shows him if you do not find him, and a closing list of what changes in a real case.
 - **Models and readability.** Room rebuilt with a brick wall, plank desk, sprung brass lamp, potted plant, books, headphones, phone, notebook, and a more detailed laptop, mug and radio. Smoother cars, taxis, SUVs, police cars, buses, people, trees, lamps and traffic lights, with light versions for distance. Each suspect has his own outfit parts. New hunt tracker with advice, room labels, cost previews, floating gauge numbers, digital zoom and lock-on, patrol routes with arrival times, radio order preview, pursuit and TRACE screen effects, visible drones, spike strips and shutters, bodycam arrest shot, and a debrief with map replay and grade bar. Fixed: phone-tap rings are now really green (they were drawn amber like citizen tips), the pursuit pill no longer covers TRACE, and the back button no longer covers the radio card.
 - **Fun pass.** Pursuits with sprinting, breakaways and lost contact; phone taps that hint where he is heading; clean tags refund bandwidth and TRACE; S-D grades with par times and four medals; best grade on the cards; sounds for tags, pursuits, phone taps, trace warnings and the result.
 - **Performance.** Cell-based culling for static props, distance culling for small props and far NPCs, lighter guard rail and wall AC models, pixel ratio capped at 1.5, automatic HIGH/MED/LOW quality, and a `?perf` meter.
