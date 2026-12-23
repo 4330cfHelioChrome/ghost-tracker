@@ -316,6 +316,13 @@ export function createGame(vIndex, dIndex, hooks) {
     const f = G.heading(p), { x, y } = p.mv, near = nearestNode(x, y);
     return { ...near, id: key, camId: key + ' DASHCAM', dash: p, camPos: [x, y], heading: Math.atan2(f[1], f[0]), x: x + f[0] * CAM.back, y: y + f[1] * CAM.back };
   };
+  // where he is from the chasing patrol's seat, while its officers have eyes on him: `clear` when he is on the street ahead,
+  // otherwise only the side he is on (a corner or a building may hide him). null when they do not see him
+  G.sightline = p => {
+    const C = G.chase; if (!C || C.p !== p || G.now - C.seen > .5 || G.now < p.stun || G.underground() || G.disguised()) return null;
+    const f = G.heading(p), dx = G.v.mv.x - p.mv.x, dy = G.v.mv.y - p.mv.y, ahead = dx * f[0] + dy * f[1], side = dy * f[0] - dx * f[1];
+    return { clear: ahead > 2 && Math.abs(side) < 9, side, ahead, d: Math.hypot(dx, dy) };
+  };
   G.speed = p => p.mv.e && G.now >= p.stun ? pBase(p.mv.e) : 0;
   function watched(x, y) { return G.feeds.some(f => camSees(nodes[f.node], x, y)) || (G.cam ? G.police.some(p => camSees(G.cam(p.dash.node), x, y)) : false) }   // could the player be looking there right now?
   G.patrolTarget = p => G.chase && G.chase.p === p ? G.v.mv.to : p.order != null ? p.order : G.lastKnown ? G.lastKnown.node : null;
