@@ -7,6 +7,7 @@ export const CAM = { near: 6, far: 130, spread: 0.8, back: 10 };
 export const riverY = x => 310 + 16 * Math.sin(x / 110) + 8 * Math.sin(x / 47);
 export const FEED_TIME = 20;
 // Test build: escaping through a city gate is switched off, the suspect roams and runs from patrols instead.
+import { createTraffic } from './traffic.js';
 export const ESCAPE_ENABLED = false;
 // Network trace: hacking cameras is noisy. Too many hacks too fast and city security cuts every feed.
 export const TRACE = { hack: 22, refresh: 8, miss: 10, perFeed: 1.2, decay: 2.5, lock: 20, breach: 2 };
@@ -166,12 +167,12 @@ export function createGame(vIndex, dIndex, hooks) {
   const cands = nodes.filter(n => !n.ex && Math.hypot(n.x - nodes[sn].x, n.y - nodes[sn].y) > 230 && Math.hypot(n.x - nodes[sn].x, n.y - nodes[sn].y) < 480);
   for (let i = 0; i < 3; i++) { const n = cands.splice(Math.floor(Math.random() * cands.length), 1)[0] || nodes[(i * 17 + 5) % N]; G.police.push({ id: i + 1, mv: mover(n.id), order: null, wait: 0, stun: 0, trail: [] }) }
   // pedestrians and traffic
+  const traffic = createTraffic(G, zoneF);
   const walk = edges.filter(e => e.type === 'alley' || e.type === 'road'), drive = edges.filter(e => e.type === 'road' || e.type === 'hwy');
   for (let i = 0; i < 520; i++) {
-    const car = i < 95, e = (car ? drive : walk)[Math.floor(Math.random() * (car ? drive : walk).length)];
-    const fwd = Math.random() < .5;
-    G.npcs.push({ car, e, from: fwd ? e.a : e.b, to: fwd ? e.b : e.a, t: Math.random(), x: 0, y: 0,
-      spd: car ? (e.type === 'hwy' ? 24 : 11) + Math.random() * 5 : 2.5 + Math.random() * 3.5, col: NPC_COLS[i % NPC_COLS.length], side: (Math.random() - .5) * (car ? 5 : 9), wait: 0 });
+    const car = i < 95; if (car) { const n = traffic.addCar(drive); n.col = NPC_COLS[i % NPC_COLS.length]; traffic.locate(n); G.npcs.push(n); continue }
+    const e = walk[Math.floor(Math.random() * walk.length)], fwd = Math.random() < .5;
+    G.npcs.push({ car, e, from: fwd ? e.a : e.b, to: fwd ? e.b : e.a, t: .15 + Math.random() * .7, x: 0, y: 0, spd: 2.5 + Math.random() * 3.5, col: NPC_COLS[i % NPC_COLS.length], side: (Math.random() - .5) * 9, wait: 0 });
   }
   // paid doubles: same coat, same walk, no red case. They wander the blocks around him
   for (let i = 0; i < (P.doubles || 0); i++) { G.doubles.push({ i, mv: mover(sn), wait: 0, exposed: false, back: 0 }); placeDouble(G.doubles[i], 200) }
@@ -323,21 +324,6 @@ export function createGame(vIndex, dIndex, hooks) {
       if (mv.t >= 1) { mv.from = mv.to; mv.e = null; mv.x = B.x; mv.y = B.y; if (p.order === mv.from) { p.order = null; say('P' + p.id, 'In position at ' + place(B) + '.', '') } }
     }
   }
-  function updNpcs(dt) {
-    for (const n of G.npcs) {
-      if (G.now < n.wait) continue;
-      let sp = n.spd; if (n.car) { const A = nodes[n.from], B = nodes[n.to]; sp *= zoneF(n.e, A.x + (B.x - A.x) * n.t, A.y + (B.y - A.y) * n.t) }
-      n.t += sp * dt / n.e.len;
-      if (n.t >= 1) {
-        const opts = adj[n.to].filter(a => n.car ? (a.e.type === 'road' || a.e.type === 'hwy') : (a.e.type === 'road' || a.e.type === 'alley'));
-        const pick = opts.filter(a => a.to !== n.from); const o = (pick.length ? pick : opts)[Math.floor(Math.random() * (pick.length ? pick.length : opts.length))];
-        n.from = n.to; n.to = o.to; n.e = o.e; n.t = 0; if (!n.car && Math.random() < .25) n.wait = G.now + Math.random() * 3;
-      }
-      const A = nodes[n.from], B = nodes[n.to], t = Math.min(1, n.t), L = n.e.len;
-      n.x = A.x + (B.x - A.x) * t + (-(B.y - A.y) / L) * n.side; n.y = A.y + (B.y - A.y) * t + ((B.x - A.x) / L) * n.side;
-    }
-  }
-
   /* ---- intel ---- */
   function setKnown(x, y, src) { const nn = nearestNode(x, y); G.lastKnown = { x, y, t: G.now, node: nn.id, src } }
   function openFeed(n, dur, instant) {
@@ -469,7 +455,7 @@ export function createGame(vIndex, dIndex, hooks) {
     if (G.now >= G.recT) { G.recT = G.now + .5; rec() }
     if (G.drive) G.drive(dt); else updVillain(dt);   // the training case walks him along a fixed route
     if (!G.running) return;
-    updPolice(dt); updNpcs(dt); updDoubles(dt);
+    updPolice(dt); traffic.step(dt); updDoubles(dt);
     const v = G.v.mv, under = G.underground();
     // police eyes
     if (!under && !G.chase && G.now > G.spotT) {
