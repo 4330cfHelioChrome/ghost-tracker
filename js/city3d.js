@@ -8,8 +8,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { nodes, edges, camBasis, riverY, rng, nid, COLS, ROWS } from './sim.js';
 import { createPaths } from './paths.js';
 import { createCrowd } from './crowd.js';
+import { ROAD_W, signal, pedLat } from './traffic.js';
 
-const ROAD_W = { alley: 5, road: 10, hwy: 14 };
 const SKIN = [0xd9b08c, 0xc69774, 0xe8c4a2, 0xb5835f, 0xa0704f];
 const HAIR = [0x141210, 0x1d1714, 0x2a1f18, 0x3b2a1e, 0x0e0d0d, 0x5a4636, 0x8b8b8b];
 const PANTS = [0x1c2330, 0x2a3346, 0x15181c, 0x3a3428, 0x26303a, 0x4a4a4e, 0x1d2a3d];
@@ -993,18 +993,34 @@ export function createCity(kitRoot) {
     const f = footFrame(e, from, to, t, lat), dir = from === e.a ? 1 : -1;
     return { id, f, e, w: ROAD_W[e.type], alley: e.type === 'alley', dir, along: (dir > 0 ? t : 1 - t) * e.len, lat: f.lat * dir, want: lat * dir, v: v * dir, x: f.x + f.rx * f.lat, z: f.z + f.rz * f.lat, dx: f.dx, dz: f.dz, rx: f.rx, rz: f.rz, fixed: !mem, mem };
   };
+  // patrols and the suspect's car do not queue: they take the centre line past other cars, and the middle of an alley
+  function sirenLat(mem, G, mv, dt) {
+    if (!mv.e) return mem.lat = 0;
+    const busy = mv.e.type === 'alley' || mv.t * mv.e.len < 24 || (1 - mv.t) * mv.e.len < 24 || G.npcs.some(n => n.car && n.e === mv.e && Math.hypot(n.x - mv.x, n.y - mv.y) < 30), want = busy ? 0 : 2.5, was = mem.lat ?? want;
+    return mem.lat = was + Math.max(-4 * dt, Math.min(4 * dt, want - was));
+  }
   const footLat = type => type === 'alley' ? .6 : ROAD_W[type] / 2 + 3.4;
+  const behind = (S, x, z) => Math.hypot(S.x - x, S.z - z) > 2.5;   // caught on something: let him through rather than leave him there
   function placeWalkers(G, dt) {
     const list = [], still = [];
-    G.npcs.forEach((n, i) => { if (n.car) return; const lat = n.e.type === 'alley' ? n.side * .3 : (n.side > 0 ? 1 : -1) * (ROAD_W[n.e.type] / 2 + 2.6 + Math.abs(n.side) / 4.5 * 2.6); list.push(body(i, n.e, n.from, n.to, Math.min(1, n.t), lat, G.now >= n.wait ? n.spd : 0, vis[i] || (vis[i] = { x: NaN }))) });
+    G.npcs.forEach((n, i) => { if (n.car || n.path) return; const lat = pedLat(n); list.push(body(i, n.e, n.from, n.to, Math.min(1, n.t), lat, n.idle ? 0 : n.spd, vis[i] || (vis[i] = { x: NaN }))) });
     const own = G.P.mode !== 'car' && !G.v.mounted && !G.underground() ? [G.v.mv] : []; for (const d of G.doubles) own.push(d.mv);
     own.forEach((mv, k) => { if (mv.e && ROAD_W[mv.e.type]) still.push(body(1000 + k, mv.e, mv.from, mv.to, Math.min(1, mv.t), footLat(mv.e.type), 5, null)); else still.push({ x: mv.x, z: mv.y, fixed: true }) });
-    crowd.giveWay(list.concat(still.filter(b => b.e)), dt);
+    // people in an alley make way for a patrol car coming through
+    const wide = G.police.map(p => p.mv).concat(G.P.mode === 'car' && !G.underground() ? [G.v.mv] : []).filter(mv => mv.e && mv.e.type === 'alley').map((mv, k) => Object.assign(body(2000 + k, mv.e, mv.from, mv.to, Math.min(1, mv.t), 0, 16, null), { lat: 0, want: 0, wide: 1 }));
+    crowd.giveWay(list.concat(still.filter(b => b.e), wide), dt);
     for (const b of list) {
       const n = G.npcs[b.id], d = b.mem.dodge * b.dir; b.mem = null;
-      const turn = vis[b.id].turn * b.dir, S = glide(b.id, b.x + b.rx * d, b.z + b.rz * d, b.f.yaw - Math.atan(turn / Math.max(2, n.spd)), n.spd * 1.8 + 2, dt); paths.slide(S);
+      const turn = vis[b.id].turn * b.dir, S = glide(b.id, b.x + b.rx * d, b.z + b.rz * d, b.f.yaw - Math.atan(turn / Math.max(2, n.spd)), n.spd * 1.8 + 2, dt); if (!behind(S, b.x + b.rx * d, b.z + b.rz * d)) paths.slide(S);
     }
-    crowd.apart(list.map(b => vis[b.id]).concat(still));
+    const all = list.map(b => vis[b.id]);
+    G.npcs.forEach((n, i) => { if (!n.car && n.path) { const S = glide(i, n.x, n.y, n.yaw, n.spd * 1.8 + 2, dt); S.dodge = 0; if (!behind(S, n.x, n.y)) paths.slide(S); all.push(S) } });   // at a junction: corner, zebra, corner
+    crowd.apart(all.concat(still));
+    const rushing = cops.filter((c, k) => G.police[k] && G.police[k].mv.e && G.now >= G.police[k].stun); if (G.P.mode === 'car' && suspect.visible && G.v.mv.e && G.now >= Math.max(G.v.wait, G.v.stun)) rushing.push(suspect);
+    for (const c of rushing) {   // jump clear of a car that does not wait
+      const ax = Math.sin(c.rotation.y), az = Math.cos(c.rotation.y), X = c.position.x, Z = c.position.z;
+      for (const S of all) { const dx = S.x - X, dz = S.z - Z, f = dx * ax + dz * az; if (f < -2.8 || f > 9) continue; const r = dx * az - dz * ax, need = 1.4 * Math.min(1, (9 - f) / 5); if (Math.abs(r) < need) { const m = (r < 0 ? -need : need) - r; S.x += az * m; S.z -= ax * m } }
+    }
   }
   const limb = (I, swing, x, y) => { tmp.makeTranslation(x, y, 0); m4.copy(base).multiply(tmp); tmp.makeRotationX(swing); m4.multiply(tmp); return I.add(m4) };
   const joint = (I, up, x, y, d, bend) => { tmp.makeRotationX(up).setPosition(x, y, 0); m4.copy(base).multiply(tmp); tmp.makeRotationX(bend).setPosition(0, d, 0); m4.multiply(tmp); return I.add(m4) };   // lower half of a limb
@@ -1022,22 +1038,21 @@ export function createCity(kitRoot) {
     const dt = lastT == null ? 0 : Math.min(.25, Math.max(0, time - lastT)); lastT = time;
     let bn = 0; placeWalkers(G, dt);
     for (let i = 0; i < G.npcs.length; i++) {
-      const n = G.npcs[i], f = edgeFrame(n.e, n.from, n.to, Math.min(1, n.t)), L = looks[i % looks.length];
+      const n = G.npcs[i], L = looks[i % looks.length];
       if (n.car) {
-        const lane = n.e.type === 'hwy' ? (n.side > 0 ? 5.2 : 1.9) : 2.5, S = glide(i, f.x + f.rx * lane, f.z + f.rz * lane, f.yaw, n.spd * 1.4 + 6, dt), x = S.x, z = S.z, yaw = S.yaw;
+        const x = n.x, z = n.y, yaw = n.yaw, kind = n.kind;
         if (!seen(x, z, 420) || onStage(x, z)) continue;
-        const kind = L.car < .06 ? 'bus' : L.car < .18 ? 'taxi' : L.car < .27 && n.e.type !== 'hwy' ? 'moto' : L.car < .38 ? 'truck' : L.car < .47 ? 'van' : L.car < .59 ? 'compact' : L.car < .76 ? 'suv' : 'sedan', kerb = kind === 'moto' ? 1.3 : 0;
-        q.setFromAxisAngle(Y, yaw); base.compose(v3.set(x + f.rx * kerb, .03, z + f.rz * kerb), q, sv.set(1, 1, 1));
-        if (drawCar(kind, base, x, z, col.set(kind === 'bus' ? (L.lat < .5 ? 0x2f6fd8 : 0x3aa655) : kind === 'taxi' ? (L.lat < .6 ? 0xf08a24 : 0xd8dce0) : kind === 'truck' ? (L.lat < .55 ? 0xe4e6e8 : 0x27406e) : kind === 'moto' ? (L.lat < .5 ? 0x2c8f86 : 0x23262c) : kind === 'compact' && L.lat < .5 ? 0x8fb0ac : L.carCol), n.t * n.e.len) < 0) continue;
+        q.setFromAxisAngle(Y, yaw); base.compose(v3.set(x, .03, z), q, sv.set(1, 1, 1));
+        if (drawCar(kind, base, x, z, col.set(kind === 'bus' ? (L.lat < .5 ? 0x2f6fd8 : 0x3aa655) : kind === 'taxi' ? (L.lat < .6 ? 0xf08a24 : 0xd8dce0) : kind === 'truck' ? (L.lat < .55 ? 0xe4e6e8 : 0x27406e) : kind === 'moto' ? (L.lat < .5 ? 0x2c8f86 : 0x23262c) : kind === 'compact' && L.lat < .5 ? 0x8fb0ac : L.carCol), n.dist) < 0) continue;
         if (kind === 'moto') { cars.moto.hi.tint(cars.moto.hi.n - 1, 'Shirt_Tint', col.set(L.lat < .5 ? 0x2b7f78 : 0x33373f)); cars.moto.hi.tint(cars.moto.hi.n - 1, 'Pants_Tint', col.set(L.pants)) }
-        const len = { bus: 5.6, truck: 2.5, van: 2.5, compact: 1.8, moto: .8 }[kind] || 2.3, gx = x + f.rx * kerb, gz = z + f.rz * kerb, thin = kind === 'moto' ? .5 : 1;
+        const len = { bus: 5.6, truck: 2.5, van: 2.5, compact: 1.8, moto: .8 }[kind] || 2.3, gx = x, gz = z, thin = kind === 'moto' ? .5 : 1;
         if (bn < MAXC + 10) { glowAt(beamM, bn, gx, gz, yaw, 3.4 * thin, 9, len + 4.6); glowAt(tailM, bn, gx, gz, yaw, 2.6 * thin, 2.2 * thin, -len - .8); bn++ }
-        carPos.push({ x: gx, z: gz, y: .9, kind });
+        carPos.push({ x: gx, z: gz, y: .9, kind, yaw });
       } else {
         if (pedPos.length >= MAXP) continue;
         const S = vis[i], x = S.x, z = S.z;
         if (!seen(x, z, 260) || onStage(x, z)) continue;
-        const hi = ppl.hi.head.n < NP && near(x, z) < NEAR_PED * NEAR_PED, B = hi ? ppl.hi : ppl.lo, s = L.scale, walking = G.now >= n.wait;
+        const hi = ppl.hi.head.n < NP && near(x, z) < NEAR_PED * NEAR_PED, B = hi ? ppl.hi : ppl.lo, s = L.scale, walking = !n.idle;
         const run = n.spd > 5.2, A = walking ? .34 + n.spd * .06 : 0, g = gait(time * stepRate(n.spd, A || 1, run ? 11 : 8.5) + L.phase, A, run), text = hi && !L.umb && (walking ? L.texting : L.phone);
         q.setFromAxisAngle(Y, S.yaw); base.compose(v3.set(x, (n.e.type === 'alley' ? .03 : .16) - g.drop * s, z), q, sv.set(s * L.build, s, s * L.build));
         const at = (I, y, rx) => { tmp.makeRotationX(rx || 0).setPosition(0, y, 0); return I.add(m4.copy(base).multiply(tmp)) }, shirt = c => col.set(c).multiplyScalar(1.15), lean = run ? .12 : walking ? .035 : 0;
@@ -1071,8 +1086,7 @@ export function createCity(kitRoot) {
     // traffic signals
     for (const sgl of signals) {
       const nd = nodes[sgl.node], frozen = G.zones.some(z => z.kind === 'traffic' && Math.hypot(z.x - nd.x, z.y - nd.y) < z.r);
-      const ph = (time + nd.id * 3.7) % 24, mine = sgl.axis ? (ph >= 12) : (ph < 12), local = mine ? (ph % 12) : -1;
-      const state = frozen ? 'r' : local < 0 ? 'r' : local < 9.5 ? 'g' : 'a';
+      const state = frozen ? 'r' : signal(nd, sgl.axis, G.now);
       sigI.tint(sgl.id, 'SigRed', sigCols.r[state === 'r' ? 0 : 1]); sigI.tint(sgl.id, 'SigAmber', sigCols.a[state === 'a' ? 0 : 1]); sigI.tint(sgl.id, 'SigGreen', sigCols.g[state === 'g' ? 0 : 1]);
     }
     for (const m of sigI.meshes) if (m.instanceColor) m.instanceColor.needsUpdate = true;
@@ -1085,8 +1099,8 @@ export function createCity(kitRoot) {
     const blink = Math.floor(time * 7) % 2;
     G.police.forEach((p, i) => {
       const c = cops[i], mv = p.mv; if (mv.e) c.userData.yaw = edgeFrame(mv.e, mv.from, mv.to, 0).yaw;
-      const f = mv.e ? edgeFrame(mv.e, mv.from, mv.to, 0) : null;
-      c.position.set(mv.x + (f ? f.rx * 2.5 : 0), .03, mv.y + (f ? f.rz * 2.5 : 0)); c.rotation.y = c.userData.yaw; rollWheels(c, c.position.x, c.position.z);
+      const f = mv.e ? edgeFrame(mv.e, mv.from, mv.to, 0) : null, lat = sirenLat(c.userData, G, mv, dt);
+      c.position.set(mv.x + (f ? f.rx * lat : 0), .03, mv.y + (f ? f.rz * lat : 0)); c.rotation.y = c.userData.yaw; rollWheels(c, c.position.x, c.position.z);
       c.userData.red.material.emissiveIntensity = blink ? 8 : .3; c.userData.blue.material.emissiveIntensity = blink ? .3 : 8;
       O3.position.set(c.position.x, .25, c.position.z); O3.rotation.set(0, 0, 0); O3.scale.setScalar(16); O3.updateMatrix(); copGlow.setMatrixAt(i, O3.matrix); copGlow.setColorAt(i, col.set(blink ? 0xff2030 : 0x2060ff));
     });
@@ -1097,7 +1111,7 @@ export function createCity(kitRoot) {
     if (suspect.visible) {
       const car = G.P.mode === 'car', type = mv.e ? mv.e.type : 'alley';
       const f = !mv.e ? null : car || v.mounted ? edgeFrame(mv.e, mv.from, mv.to, 0) : footFrame(mv.e, mv.from, mv.to, Math.min(1, mv.t), footLat(type)); if (f) suspect.userData.yaw = f.yaw;
-      const lat = !f ? 0 : car ? 2.5 : v.mounted ? (type === 'alley' ? .8 : ROAD_W[type] / 2 - 1) : f.lat;
+      const lat = car ? sirenLat(suspect.userData, G, mv, dt) : !f ? 0 : v.mounted ? (type === 'alley' ? .8 : ROAD_W[type] / 2 - 1) : f.lat;
       suspect.position.set(mv.x + (f ? f.rx * lat : 0), car || type === 'alley' || v.mounted ? .03 : .16, mv.y + (f ? f.rz * lat : 0)); suspect.rotation.y = suspect.userData.yaw || 0;
       for (const id in wear) for (const g of wear[id]) g.visible = id === G.P.id && !G.disguised();
       sPerson.position.set(0, 0, 0); sPerson.rotation.set(0, 0, 0); sPerson.visible = !car; sCar.visible = car; scooter.visible = !car && v.mounted;
@@ -1190,5 +1204,5 @@ export function createCity(kitRoot) {
     const ok = cands.filter(c => c.d < Math.max(14, 520 / c.dist)).sort((a, b) => a.d - b.d);
     return ok[0] || null;
   }
-  return { scene, update, render, renderShot, track, setDetail, pick: pickAt, cam, paths, actors: { ped: pedPos, car: carPos, suspect: () => suspectPos } };
+  return { scene, update, render, renderShot, track, setDetail, pick: pickAt, cam, paths, actors: { ped: pedPos, car: carPos, cops, suspect: () => suspectPos } };
 }
