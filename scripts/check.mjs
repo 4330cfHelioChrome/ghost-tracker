@@ -61,6 +61,12 @@ for (const wait of [0.5, 4, 15]) for (let k = 0; k < 10; k++) {
       seen += G.feedVisible(p.dash);
     }
   }
+  {   // the pursuit marker: ahead, left, right, behind, and nothing without eyes on him
+    const p = G.police[0], a = S.adj[44].find(a => a.e.type === 'road'), P = S.nodes[44], Q = S.nodes[a.to], f = [(Q.x - P.x) / Math.hypot(Q.x - P.x, Q.y - P.y), (Q.y - P.y) / Math.hypot(Q.x - P.x, Q.y - P.y)];
+    G.feeds.length = 0; Object.assign(p.mv, { from: 44, to: a.to, e: a.e, t: 0, x: P.x, y: P.y }); p.stun = 0; G.v.disguise = 0; G.chase = { p, seen: G.now, start: G.now, broke: true, fixT: G.now };
+    const at = (u, s) => { Object.assign(G.v.mv, { from: 44, to: a.to, e: a.e, x: P.x + f[0] * u - f[1] * s, y: P.y + f[1] * u + f[0] * s }); return G.sightline(p) };
+    if (!at(30, 3).clear || at(30, 3).side < 0 || at(5, -25).clear || at(5, -25).side > 0 || at(-20, 0).clear || at(-20, 0).ahead > 0) bad('pursuit marker on the wrong side'); G.chase.seen -= 2; if (at(30, 0)) bad('marker without eyes on him'); G.chase = null;
+  }
   if (off) bad(off + ' frames off the car or facing no street');
   G.running = true; G.traceLock = G.now + 20; const e = G.energy, t = G.trace, v = G.v.mv; G.lastTag = null; G.tag(G.police[1].dash, { kind: 'v' });
   if (!G.lastKnown || G.lastKnown.x !== v.x || G.energy < e || G.trace > t) bad('a tag must give a fix and cost nothing'); else console.log('ok   dashcams, suspect in view for ' + (seen / 20).toFixed(0) + 's of 120s');
