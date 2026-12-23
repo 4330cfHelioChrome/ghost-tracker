@@ -1110,7 +1110,8 @@ export function createCity(kitRoot) {
     // police
     const blink = Math.floor(time * 7) % 2;
     G.police.forEach((p, i) => {
-      const c = cops[i], mv = p.mv; if (mv.e) c.userData.yaw = edgeFrame(mv.e, mv.from, mv.to, 0).yaw;
+      const c = cops[i], mv = p.mv, h = G.heading(p), yaw = Math.atan2(h[0], h[1]), far = !(Math.hypot(c.position.x - mv.x, c.position.z - mv.y) < 15);
+      { let d = yaw - c.userData.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); c.userData.yaw = far ? yaw : c.userData.yaw + d * (1 - Math.exp(-dt * (mv.e ? 7 : 2.5))) }   // steer round corners, no snapping
       const f = mv.e ? edgeFrame(mv.e, mv.from, mv.to, 0) : null, lat = sirenLat(c.userData, G, mv, dt);
       c.position.set(mv.x + (f ? f.rx * lat : 0), .03, mv.y + (f ? f.rz * lat : 0)); c.rotation.y = c.userData.yaw; rollWheels(c, c.position.x, c.position.z);
       c.userData.red.material.emissiveIntensity = blink ? 8 : .3; c.userData.blue.material.emissiveIntensity = blink ? .3 : 8;
@@ -1180,6 +1181,11 @@ export function createCity(kitRoot) {
     const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(es, .03).texture; pm.dispose(); envReady = true;
   }
   function poseCam(node) {
+    const fov = node.dash ? 56 : 50; if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix() }
+    if (node.dash) {   // behind the windscreen of a patrol car: low, wide, bonnet in the picture
+      const c = cops[node.dash.id - 1], yaw = c.userData.yaw, s = Math.sin(yaw), k = Math.cos(yaw), hum = node.dash.mv.e ? Math.sin((lastT || 0) * 31) * .006 : 0;
+      cam.position.set(c.position.x + s * .78, 1.33 + hum, c.position.z + k * .78); cam.lookAt(c.position.x + s * 30, -.4, c.position.z + k * 30); cam.updateMatrixWorld(); return;
+    }
     const b = camBasis(node), p = node.camPos || [b.x + b.r[0] * 3.5, b.y + b.r[1] * 3.5];
     cam.position.set(p[0], 6.5, p[1]);
     cam.lookAt(b.x + b.f[0] * 36, 0, b.y + b.f[1] * 36); cam.updateMatrixWorld();
@@ -1189,7 +1195,10 @@ export function createCity(kitRoot) {
     poseCam(node); sky.position.copy(cam.position);
     for (const c of Inst.chunks) if (c.small) c.mesh.visible = Math.hypot(c.x - cam.position.x, c.z - cam.position.z) < smallDist + CELL * .71; rain.position.set(cam.position.x + (cam.getWorldDirection(v3).x * 30), 0, cam.position.z + v3.z * 30);
     if (zoom) { const w = 1280 / zoom.k, h = 720 / zoom.k; cam.setViewOffset(1280, 720, zoom.cx * 1280 - w / 2, zoom.cy * 720 - h / 2, w, h) }
+    // from the driver's seat the beacons would flash the whole picture red and blue: a faint, slow sweep instead
+    const own = node.dash ? node.dash.id - 1 : -1; if (own >= 0) { const w = .5 + .5 * Math.sin((lastT || 0) * 5); copGlow.setColorAt(own, col.setRGB(.22 * w, .02, .22 * (1 - w))); copGlow.instanceColor.needsUpdate = true }
     renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(null); if (zoom) cam.clearViewOffset();
+    if (own >= 0) { copGlow.setColorAt(own, col.set(Math.floor((lastT || 0) * 7) % 2 ? 0xff2030 : 0x2060ff)); copGlow.instanceColor.needsUpdate = true }
   }
   // where the suspect sits in a feed right now (0..1), for the lock-on brackets after a tag
   function track(node) {
