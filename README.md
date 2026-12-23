@@ -63,7 +63,7 @@ A catch is graded **S/A/B/C/D** against the suspect's par time (x1.15 on OPERATO
 | App | Tool | Cost | Effect |
 |---|---|---|---|
 | CCTV | CCTV HACK | 15 | Opens a camera feed for 20s (+22 TRACE, 2s to connect) |
-| Traffic | TRAFFIC CTRL | 20 | Lights red for 10s: slows road traffic, sensors report him if he crosses |
+| Traffic | TRAFFIC CTRL | 20 | Lights red for 10s: holds other cars at the line, slows road traffic, sensors report him if he crosses |
 | Metro | STATION LOCK | 30 | Closes a station for 18s: staff report him if he comes near |
 | Ops | Counter tool | 35 | Suspect-specific, 2 charges |
 
@@ -111,6 +111,7 @@ js/laptop.js               GHOST_OS: multi-app laptop UI (map, CCTV, traffic, me
 js/guide.js                the hunt tracker: which step you are in and what to try next
 js/tutorial.js             the training case: Han Sol's route, the nine lessons and when each one is done
 js/paths.js                walking lines that bend around street furniture
+js/traffic.js              signals, car following, junction turns and zebra crossings
 js/crowd.js                people giving way to each other
 js/audio.js                all sound: music, ambience and effects, synthesised with the Web Audio API
 js/debrief.js              end screen: map replay of the chase and the grade bar
@@ -178,6 +179,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **Cars and people share the street.** Junctions now run a 32 s signal cycle with a walk phase. Cars stop at the line, keep their distance and give way when turning; people wait at the kerb and use the zebra. Patrols do not stop for lights: they take the centre line, and people get out of their way (`js/traffic.js`).
 - **People give way to each other.** Passers-by step aside before they meet instead of walking through one another, the suspect or his doubles, and stay clear of street furniture while they do (`js/crowd.js`).
 - **People walk around things.** Passers-by, suspects and doubles no longer pass through pavement tables, food tents, bus stops, metro entrances, planters, signs or trees: each walking line bends around whatever stands on it (`js/paths.js`). Tables and planters no longer sit inside metro entrances.
 - **Monochrome interface.** Menu, laptop, desk labels, case file, radio screen, debrief and favicon now use one ink on black, in the style of [Pulsar](https://github.com/4330cfHelioChrome/pulsar): Syne headlines, JetBrains Mono text, hairlines, and inversion for whatever matters now. The first screen is a plain two-column menu with a suspect list. Only camera pictures, the 3D room and the suspect's outfit keep their colour. Also fixed: the COFFEE label on the desk flickered.
