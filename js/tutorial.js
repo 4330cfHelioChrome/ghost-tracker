@@ -14,7 +14,7 @@ const edge = (a, b) => edges.find(e => e.type === 'road' && ((e.a === a && e.b =
 // The slow legs are where no tree, pole or railing hides him from the lesson's camera
 const LEGS = [[EAST, A, .8, .93, .8], [EAST, A, .93, 1, 6], [A, B, 0, .76, 6], [A, B, .76, .87, .7]];
 
-// ui() -> { mode, app }: which view the player is in
+// ui() -> { mode, app, dash }: which view the player is in, and whether a patrol dashcam is on the main screen
 export function createTraining(G, ui) {
   const S = G.stats; let i = -1, leg = 0, t = LEGS[0][2], go = false, base = {}, since = 0;
   const cam = n => nodes[n].camId, last = LEGS[3], spot = { x: nodes[A].x + (nodes[B].x - nodes[A].x) * last[3], y: nodes[A].y + (nodes[B].y - nodes[A].y) * last[3] };
@@ -27,6 +27,8 @@ export function createTraining(G, ui) {
       start: () => { keep(A) }, tick: () => keep(A), done: () => S.tags > base.tags },
     { key: 'R', step: 2, app: 'map', nodes: [B], title: 'Send a patrol ahead', short: 'Press R, then click the ringed junction E6.', why: 'All free patrols drive to your fix, but he keeps walking. The dashed lines are their routes with seconds to go. An order puts one patrol where he is heading.',
       start: () => { go = true }, done: () => S.dispatch > base.dispatch },
+    { key: 'V', step: 2, title: 'Look through the patrol', short: 'Press V to open the dashcam of the patrol you sent.', why: 'Every patrol car has a dashcam. It is free, makes no TRACE and works while CCTV is locked, but it only sees what the car is facing. You can tag him on it too. V again shows the next patrol.',
+      done: () => ui().mode === 'laptop' && ui().app === 'cctv' && ui().dash },
     { step: 0, app: 'cctv', nodes: [B], title: 'Find him again', short: 'He left ' + cam(A) + '. Open CCTV with 2 and click the ringed camera ' + cam(B) + '.', why: 'He is never on your map, so follow him from camera to camera. A hack costs 15 bandwidth and adds 22 TRACE. At 100 TRACE every camera is locked for 20 seconds.',
       done: () => G.feeds.some(f => f.node === B && f.ready <= G.now) },
     { step: 1, app: 'cctv', title: 'Refresh the fix', short: 'Tag him on ' + cam(B) + '.', why: 'A fix gets old while he walks. A new tag sends the patrols to the right place, and pays back 6 bandwidth and 8 TRACE.', show: 7,
