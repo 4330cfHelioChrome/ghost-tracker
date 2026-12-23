@@ -6,9 +6,9 @@ A 3D browser manhunt prototype. You are the **Ghost**: an invisible operator in 
 
 ## How to play
 
-New here? Click the **TRAINING** card on the first screen (highlighted until you finish it once). A colleague, Han Sol, plays the suspect on a fixed route from Gangnam E5 to E6, and nine short lessons cover the case file, the laptop, tagging, radio orders, hacking and TRACE, refreshing a fix, coffee, red lights and the arrest. A card shows what to do and why. The training has no grade or record, he does not break away, and until the last lesson you cannot run out of bandwidth or be locked out. **EXIT** on the card returns to the menu.
+New here? Click **TRAINING** on the first screen (outlined until you finish it once). A colleague, Han Sol, plays the suspect on a fixed route from Gangnam E5 to E6, and nine short lessons cover the case file, the laptop, tagging, radio orders, hacking and TRACE, refreshing a fix, coffee, red lights and the arrest. A card shows what to do and why. The training has no grade or record, he does not break away, and until the last lesson you cannot run out of bandwidth or be locked out. **EXIT** on the card returns to the menu.
 
-1. Pick a suspect and a difficulty, then press **START OPERATION**.
+1. Pick a suspect and a difficulty, then press **START**.
 2. Click the **laptop** (or press Space) to lean in. The laptop runs GHOST_OS. Each tool is its own app, opened from the left dock or with keys **1-6**:
    - **City Map (1)**: full-screen city map with police, cameras, stations, tips and your last fix. It never shows the suspect.
    - **CCTV (2)**: camera network minimap on the left. Click a camera to hack it. The live 3D feed fills the main view, with up to 3 more feeds as thumbnails (click one to swap it in).
@@ -22,18 +22,19 @@ New here? Click the **TRAINING** card on the first screen (highlighted until you
    - **Coffee** (C): +35 bandwidth per sip, 3 sips.
    - **Case file** (F): the suspect's mugshot, outfit color, escape pattern and counter tool.
 4. Places in radio messages use the map grid (columns A-J, rows 1-6), for example `Gangnam E5` or `Yeouido (F3)`.
-5. There is no time limit. The clock counts up and your **catch time** is the score; the fastest catch per suspect and difficulty is saved as your record and shown on the suspect cards. The end screen also lists hacks, tags, wrong tags, traces and patrol orders.
+5. There is no time limit. The clock counts up and your **catch time** is the score; the fastest catch per suspect and difficulty is saved as your record and shown in the suspect list. The end screen also lists hacks, tags, wrong tags, traces and patrol orders.
    - **Test build:** escaping through a city gate is switched off (`ESCAPE_ENABLED` in `js/sim.js`). The suspect roams the city toward places that suit his style, away from patrols and from where he was last seen, and runs when a patrol gets within about 140 m.
 
 ### Reading the screen
 
+- **No colours to learn**: the interface has one ink. An inverted block means "now" or "urgent", hatching means a cost or a low gauge, a dotted ring is a citizen tip, a long-dashed ring is a phone tap. Colour appears only where you need it: on the cameras and in the TARGET swatch.
 - **Room labels** float over the laptop, coffee, radio and case file with their key, what they do and how much is left.
 - **Hunt tracker**: the strip under the top bar shows the four steps **FIND > TAG > CLOSE IN > ARREST**, highlights the current one and gives one line of advice. The app to open pulses in the dock and suggested junctions get turning brackets. It only uses what you can already see. **H** turns the advice off or on (remembered in the browser).
 - **Cost preview**: hover a camera, junction, station or tool to see what a click does. The BANDWIDTH and TRACE bars mark the part it would use, then the number floats up from the gauge once you spend it.
-- **Digital zoom**: point at the main feed for a sharp close-up. After a correct tag, brackets lock onto him for a few seconds and the zoom follows him. A wrong tag leaves a red cross where you clicked.
+- **Digital zoom**: point at the main feed for a sharp close-up. After a correct tag, brackets lock onto him for a few seconds and the zoom follows him. A wrong tag leaves a cross where you clicked.
 - **Patrol routes**: moving dashes show where each patrol is driving, with the seconds left next to its name. With the radio armed, hovering a junction shows which patrol would go and when it arrives.
 - **Last fix**: rings run out from every new fix, and a growing circle shows how far he can be by now.
-- **Warnings**: red and blue screen edges in a pursuit, a red edge at 75+ TRACE, and a torn picture when you are traced.
+- **Warnings**: screen edges flash left and right in a pursuit and glow on both sides at 75+ TRACE, and a torn picture when you are traced.
 - **Tools on camera**: net drones, spike strips and closed station shutters appear in the feeds.
 - **Arrest and debrief**: a win cuts to a bodycam shot (click to skip). The debrief replays his real route, the patrols and your actions on the map, and a bar shows how far you were from the next grade.
 
@@ -46,16 +47,16 @@ So narrow the area first with the tools that make no trace:
 - **Metro (4)**: a closed station's staff report him if he comes near or turns back on the platform.
 - **Walkie-talkie**: patrols spot him within 40 m (ROOKIE), 34 m (OPERATOR) or 28 m (GHOST); send them where you expect him.
 - **Citizen tips** arrive when the trail is cold.
-- **Phone taps** arrive about once a minute when the trail is cold. HQ overhears the district he is heading for (green ring on the map, 40 s). He may change plans, so it is a lead, not a fix: send a patrol ahead to wait there.
+- **Phone taps** arrive about once a minute when the trail is cold. HQ overhears the district he is heading for (long-dashed ring on the map, 40 s). He may change plans, so it is a lead, not a fix: send a patrol ahead to wait there.
 - **Clean tags pay back**: a correct new tag refunds 6 bandwidth and lowers TRACE by 8.
 
 ### Pursuit
 
-When a patrol spots him, a **PURSUIT** starts (red bar on top, pulsing ring on the map). He sprints (x1.3) and the patrol drives straight at him. Once per pursuit, as the patrol closes in, he may break away (35/50/65% by difficulty): the patrol is shaken off for 4.5 s and he ducks out of sight for 4 s. Unseen for 3 s, the pursuit is lost and you have to find him again on the cameras. Traffic zones, spike strips and nets slow him down during a chase.
+When a patrol spots him, a **PURSUIT** starts (flashing bar on top, pulsing ring on the map). He sprints (x1.3) and the patrol drives straight at him. Once per pursuit, as the patrol closes in, he may break away (35/50/65% by difficulty): the patrol is shaken off for 4.5 s and he ducks out of sight for 4 s. Unseen for 3 s, the pursuit is lost and you have to find him again on the cameras. Traffic zones, spike strips and nets slow him down during a chase.
 
 ### Grades
 
-A catch is graded **S/A/B/C/D** against the suspect's par time (x1.15 on OPERATOR, x1.3 on GHOST). Each trace adds 25 s and each wrong tag 6 s to the graded time, and each medal takes 5% off. Medals: **GHOST SIGNAL** (never traced), **SHARP EYE** (no wrong tags), **AMBUSH** (he ran into a patrol that was already waiting), **HOT PURSUIT** (he broke away and you still caught him). The best grade per suspect and difficulty is shown on the suspect cards.
+A catch is graded **S/A/B/C/D** against the suspect's par time (x1.15 on OPERATOR, x1.3 on GHOST). Each trace adds 25 s and each wrong tag 6 s to the graded time, and each medal takes 5% off. Medals: **GHOST SIGNAL** (never traced), **SHARP EYE** (no wrong tags), **AMBUSH** (he ran into a patrol that was already waiting), **HOT PURSUIT** (he broke away and you still caught him). The best grade per suspect and difficulty is shown in the suspect list.
 
 ### Tools
 
@@ -175,6 +176,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **Monochrome interface.** Menu, laptop, desk labels, case file, radio screen, debrief and favicon now use one ink on black, in the style of [Pulsar](https://github.com/4330cfHelioChrome/pulsar): Syne headlines, JetBrains Mono text, hairlines, and inversion for whatever matters now. The first screen is a plain two-column menu with a suspect list. Only camera pictures, the 3D room and the suspect's outfit keep their colour. Also fixed: the COFFEE label on the desk flickered.
 - **Sound.** Rain on the cafe window, street and traffic noise through each camera, music that follows the hunt, radio voices, a sound for every tool and prop, and a sound panel with three sliders and a mute key (**M**). See [Sound](#sound).
 - **People and cars.** Knees and elbows bend, and steps follow walking speed. Passers-by now differ in build, hair, jackets, coats, skirts, hats, masks and bags; some check a phone or hold an umbrella. New vehicles: delivery truck, van, city car and delivery rider. Wheels roll and show their alloy rims (they used to be hidden behind a black disc). Doyun's case now hangs from his hand, and street light no longer washes over shoes and tyres.
 - **Buildings.** All 154 houses had their walls facing inwards, so cameras looked through the front and saw the back wall from inside. They now face the street. Shops are real rooms behind glass (shelves, counters, guests), with raised signboards, pillars and street doors for the upper floors. Houses differ in paint and window pattern, tall ones step back near the top, and concrete fins, columns and pilasters add relief. CAM-29 no longer hangs inside a house.
