@@ -345,7 +345,7 @@ function buildCards() {
   });
   // the training case: one click starts it, and it says so until it was finished once
   let done = false; try { done = localStorage.getItem('gt3d-trained') === '1' } catch (e) {}
-  const t = $('trainBtn'); t.classList.toggle('first', !done); $('trainNote').textContent = done ? 'nine short lessons' : 'new here? start with this';
+  const t = $('trainBtn'); t.classList.toggle('first', !done); $('trainNote').textContent = done ? 'ten short lessons' : 'new here? start with this';
   t.onclick = () => { inTraining = true; start() };
 }
 document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { selD = +b.dataset.d; document.querySelectorAll('[data-d]').forEach(x => x.classList.toggle('sel', x === b)); buildCards() });
@@ -353,7 +353,7 @@ let inTraining = false, coach = null;
 function start() {
   if (!O.LaptopScreen) return;
   $('briefing').classList.add('hide'); $('end').classList.add('hide'); clearTimeout(endT); endNow = null; glitch = 0; $('replay').dataset.run = '';
-  G = createGame(inTraining ? TRAINING : selV, inTraining ? 0 : selD, hooks); laptop.reset(); coach = inTraining ? createTraining(G, () => ({ mode, app: laptop.app })) : null; coachStep = -1;
+  G = createGame(inTraining ? TRAINING : selV, inTraining ? 0 : selD, hooks); laptop.reset(); coach = inTraining ? createTraining(G, () => ({ mode, app: laptop.app, dash: laptop.dashOn })) : null; coachStep = -1;
   O.Coffee.position.y = O.coffeeY; O.Coffee.visible = true;
   for (const g of interact) { g.position.copy(g.userData.home); g.quaternion.copy(g.userData.homeQ) }
   caseFile.draw(G.P); fileTex.needsUpdate = true;
