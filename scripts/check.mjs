@@ -62,7 +62,7 @@ for (const wait of [0.5, 4, 15]) for (let k = 0; k < 10; k++) {
     }
   }
   if (off) bad(off + ' frames off the car or facing no street');
-  G.traceLock = G.now + 20; const e = G.energy, t = G.trace, v = G.v.mv; G.lastTag = null; G.tag(G.police[1].dash, { kind: 'v' });
+  G.running = true; G.traceLock = G.now + 20; const e = G.energy, t = G.trace, v = G.v.mv; G.lastTag = null; G.tag(G.police[1].dash, { kind: 'v' });
   if (!G.lastKnown || G.lastKnown.x !== v.x || G.energy < e || G.trace > t) bad('a tag must give a fix and cost nothing'); else console.log('ok   dashcams, suspect in view for ' + (seen / 20).toFixed(0) + 's of 120s');
 }
 // traffic: nobody is run over, cars do not drive through each other, and nothing gets stuck
