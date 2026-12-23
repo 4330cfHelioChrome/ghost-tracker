@@ -39,7 +39,7 @@ for (const wait of [0.5, 4, 15]) for (let k = 0; k < 10; k++) {
   const G = S.createGame(TRAINING, 0, hooks), view = { mode: 'room', app: 'map' }, coach = createTraining(G, () => view);
   let at = 0, unseen = 0;
   try {
-    const does = [() => { view.mode = 'file' }, () => { view.mode = 'laptop'; view.app = 'cctv' }, () => tag(), () => G.useTool('dispatch', S.nodes[54]), () => G.useTool('cctv', S.nodes[54]), () => tag(), () => G.drinkCoffee(), () => G.useTool('traffic', S.nodes[54])];
+    const does = [() => { view.mode = 'file' }, () => { view.mode = 'laptop'; view.app = 'cctv' }, () => tag(), () => G.useTool('dispatch', S.nodes[54]), () => { view.dash = true }, () => G.useTool('cctv', S.nodes[54]), () => tag(), () => G.drinkCoffee(), () => G.useTool('traffic', S.nodes[54])];
     const tag = () => { const f = G.feeds.find(f => G.feedVisible(f)); if (f) G.tag(f, { kind: 'v' }); else unseen++ };
     while (G.running && G.now < 900) {
       G.step(.05); advise(G); if (coach.update()) at = G.now;
