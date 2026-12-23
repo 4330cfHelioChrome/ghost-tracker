@@ -8,7 +8,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { nodes, edges, camBasis, riverY, rng, nid, COLS, ROWS } from './sim.js';
 import { createPaths } from './paths.js';
 import { createCrowd } from './crowd.js';
-import { ROAD_W, signal, pedLat } from './traffic.js';
+import { ROAD_W, signal, walkSignal, pedLat } from './traffic.js';
 
 const SKIN = [0xd9b08c, 0xc69774, 0xe8c4a2, 0xb5835f, 0xa0704f];
 const HAIR = [0x141210, 0x1d1714, 0x2a1f18, 0x3b2a1e, 0x0e0d0d, 0x5a4636, 0x8b8b8b];
@@ -738,6 +738,7 @@ export function createCity(kitRoot) {
   const paths = createPaths(segs), solid = (hx, hz, r = 0) => paths.add(O3.position.x, O3.position.z, O3.rotation.y, hx, hz, r);
   const lampI = new Inst(scene, kit('StreetLamp'), 400), poleI = new Inst(scene, kit('UtilityPole'), 400), treeI = new Inst(scene, kit('Tree'), 600);
   const sigI = new Inst(scene, kit('TrafficLight'), 200, true), stopI = new Inst(scene, kit('BusStop'), 40), vendI = new Inst(scene, kit('VendingMachine'), 120, false, true);   // signals change colour every frame
+  const pedSigI = new Inst(scene, kit('PedSignal'), 260, true), pedSignals = [];
   const trashI = new Inst(scene, kit('TrashBags'), 300, false, true), bollI = new Inst(scene, kit('Bollard'), 600, false, true), coneI = new Inst(scene, kit('TrafficCone'), 120, false, true), barI = new Inst(scene, kit('Barricade'), 60, false, true), holeI = new Inst(scene, kit('Manhole'), 300, false, true);
   const parked = { scoot: new Inst(scene, kit('Scooter'), 60, false, true) }, parkedCars = [];   // parked cars are drawn with the traffic, so they share its detail levels
   const pools = [], signals = [], wires = [];
@@ -799,6 +800,9 @@ export function createCity(kitRoot) {
         const id = sigI.add(place(p[0], .16, p[1], yaw)); solid(0, 0, .3);
         signals.push({ id, node: node.id, axis: Math.abs(s.dx) > Math.abs(s.dz) ? 0 : 1 });
       }
+      for (const [node, d] of [[s.A, ra + 3.9], [s.Bn, L - rb - 3.9]]) for (const sg of [-1, 1]) {   // people's lights on both kerbs of every zebra, facing across it
+        const t = at(s, sg, w / 2 + .95, d); if (!clear(t.x, t.z, 3)) continue; const m = place(t.x, .16, t.z, t.yaw); solid(0, 0, .15); pedSignals.push({ id: pedSigI.add(m), node, m: m.clone() });
+      }
       for (let k = 0; k < len / 25; k++) { const p = s.P(ra + R() * len, (R() - .5) * w * .7); holeI.add(place(p[0], .03, p[1])) }
     }
   }
@@ -843,7 +847,7 @@ export function createCity(kitRoot) {
   scene.add(new THREE.Mesh(girder.geo(), std(0x3a3f46, { side: THREE.DoubleSide, metalness: .4, roughness: .5 })), new THREE.Mesh(piers.geo(), std(0x55585c, { side: THREE.DoubleSide })));
   { const bl = new THREE.InstancedMesh(new THREE.SphereGeometry(.12, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffe6b8 }), bridgeLights.length);
     bridgeLights.forEach((p, k) => { O3.position.set(p[0], 1.25, p[1]); O3.rotation.set(0, 0, 0); O3.scale.setScalar(1); O3.updateMatrix(); bl.setMatrixAt(k, O3.matrix) }); bl.computeBoundingSphere(); scene.add(bl) }
-  [lampI, poleI, treeI, sigI, stopI, vendI, trashI, bollI, coneI, barI, holeI, wallAC, roofAC, tank, mast, railI, tentI, tableI, plantI, aframeI, bikeI, cctvI, metroI, ...Object.values(parked)].forEach(i => i.done());
+  [lampI, poleI, treeI, sigI, pedSigI, stopI, vendI, trashI, bollI, coneI, barI, holeI, wallAC, roofAC, tank, mast, railI, tentI, tableI, plantI, aframeI, bikeI, cctvI, metroI, ...Object.values(parked)].forEach(i => i.done());
   // warm glow on the pavement around street-food tents
   if (tentGlow.length) { const tg = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glowTex('rgba(255,150,60,.5)', 'rgba(255,120,40,.12)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), tentGlow.length);
     tentGlow.forEach((p, k) => { O3.position.set(p[0], .21, p[1]); O3.rotation.set(0, 0, 0); O3.scale.set(9, 1, 9); O3.updateMatrix(); tg.setMatrixAt(k, O3.matrix) }); tg.computeBoundingSphere(); scene.add(tg) }
@@ -1089,7 +1093,15 @@ export function createCity(kitRoot) {
       const state = frozen ? 'r' : signal(nd, sgl.axis, G.now);
       sigI.tint(sgl.id, 'SigRed', sigCols.r[state === 'r' ? 0 : 1]); sigI.tint(sgl.id, 'SigAmber', sigCols.a[state === 'a' ? 0 : 1]); sigI.tint(sgl.id, 'SigGreen', sigCols.g[state === 'g' ? 0 : 1]);
     }
-    for (const m of sigI.meshes) if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    // people's lights: red man; green man with a bar that runs down, flashing for the last 4 seconds
+    const bar = pedSigI.by.SigPedTime;
+    for (const p of pedSignals) {
+      const { left, share } = walkSignal(p.node, G.now), lit = left > 4 || left > 0 && left % .8 > .3;
+      pedSigI.tint(p.id, 'SigPedRed', sigCols.r[left ? 1 : 0]); pedSigI.tint(p.id, 'SigPedGreen', sigCols.g[lit ? 0 : 1]); pedSigI.tint(p.id, 'SigPedTime', sigCols.g[0]);
+      tmp.makeScale(1, Math.max(.001, share), 1).setPosition(0, 2.28 * (1 - share), 0); bar.setMatrixAt(p.id, m4.copy(p.m).multiply(tmp));   // shrinks towards its foot
+    }
+    bar.instanceMatrix.needsUpdate = true;
+    for (const m of sigI.meshes.concat(pedSigI.meshes)) if (m.instanceColor) m.instanceColor.needsUpdate = true;
     // operator tools in the street
     const nets = G.zones.filter(z => z.kind === 'net');
     drones.forEach((d, k) => { const z = nets[k / 3 | 0]; d.visible = !!z; if (!z) return; const a = k * 2.094 + time * .35, r = 34 + 12 * Math.sin(time * .5 + k); d.position.set(z.x + Math.cos(a) * r, 11 + Math.sin(time * 1.7 + k) * .6, z.y + Math.sin(a) * r); d.rotation.set(.12, -a, 0) });
