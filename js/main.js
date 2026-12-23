@@ -70,7 +70,7 @@ function applyQuality(level) {
   feedRT[0].setSize(Q.main[0], Q.main[1]); for (const rt of feedRT) if (rt.samples !== Q.msaa) { rt.samples = Q.msaa; rt.dispose() }
 }
 const perf = { on: qs.has('perf'), el: null, frames: 0, t0: performance.now(), slow: 0, fps: 0, ms: 0, calls: 0, tris: 0 };
-if (perf.on) { perf.el = document.createElement('div'); perf.el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;font:12px monospace;color:#d3d9de;background:rgba(10,13,16,.85);padding:6px 8px;border:1px solid rgba(170,185,200,.2);white-space:pre;pointer-events:none'; document.body.appendChild(perf.el); renderer.info.autoReset = false }
+if (perf.on) { perf.el = document.createElement('div'); perf.el.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:99;font:12px monospace;color:#eceae4;background:rgba(9,9,9,.85);padding:6px 8px;border:1px solid rgba(236,234,228,.17);white-space:pre;pointer-events:none'; document.body.appendChild(perf.el); renderer.info.autoReset = false }
 function perfTick() {
   perf.frames++; const now = performance.now(), span = now - perf.t0;
   if (span < 2000) return;
@@ -254,14 +254,14 @@ const MEDALS = { 'GHOST SIGNAL': 'never traced', 'SHARP EYE': 'no wrong tags', A
 function debrief(g, r, best, isBest) {
   endNow = null; if (g !== G) return;
   laptop.endShot(); setView('room'); if (!r.win) audio.play('lose'); else if (!g.P.training) setTimeout(() => audio.play('stamp'), 350);
-  const h = $('endTitle'), S = g.stats; h.textContent = r.win ? 'SUSPECT APPREHENDED' : 'SUSPECT ESCAPED'; h.className = r.win ? 'win' : 'lose';
-  $('endSub').innerHTML = r.why + '<br><span class="big">' + fmtTime(r.time, true) + '</span>' + (isBest ? ' <b class="rec">NEW RECORD</b>' : best ? ' BEST ' + fmtTime(best, true) : '') + '<br><span style="color:var(--dim)">' + [[S.hacks, 'HACK'], [S.tags, 'TAG'], [S.miss, 'WRONG'], [S.traces, 'TRACED'], [S.dispatch, 'ORDER'], [S.chases, 'CHASE']].map(([n, w]) => n + ' ' + w + (n === 1 || /WRONG|TRACED/.test(w) ? '' : 'S')).join(' · ') + '</span>';
+  const h = $('endTitle'), S = g.stats; const head = t => { h.textContent = h.dataset.t = t }; head(r.win ? 'IN CUSTODY' : 'ESCAPED');
+  $('endSub').innerHTML = r.why + '<br><span class="big">' + fmtTime(r.time, true) + '</span>' + (isBest ? ' <b class="rec">NEW RECORD</b>' : best ? ' BEST ' + fmtTime(best, true) : '') + '<br><span class="dimt">' + [[S.hacks, 'HACK'], [S.tags, 'TAG'], [S.miss, 'WRONG'], [S.traces, 'TRACED'], [S.dispatch, 'ORDER'], [S.chases, 'CHASE']].map(([n, w]) => n + ' ' + w + (n === 1 || /WRONG|TRACED/.test(w) ? '' : 'S')).join(' · ') + '</span>';
   $('retryBtn').textContent = g.P.training ? 'REPEAT TRAINING' : 'RETRY'; $('menuBtn').textContent = g.P.training ? 'PICK A REAL CASE' : 'CHOOSE SUSPECT';
   if (g.P.training) {   // no grade here: say what changes in a real case
-    h.textContent = 'TRAINING COMPLETE'; $('gradeBar').innerHTML = '';
+    head('TRAINING DONE'); $('gradeBar').innerHTML = '';
     $('endSub').innerHTML = r.why + '<br><span class="big">' + fmtTime(r.time, true) + '</span>';
     $('grade').innerHTML = '<div class="learn"><b>IN A REAL CASE</b>' + ['He picks his own route and runs from patrols.', 'He may break away in a pursuit. Tag him again.', 'Tips and phone taps tell you where to look.', 'OPS (5) holds the tool made for each suspect.', 'Your catch time is graded from S to D.'].map((t, i) => '<span style="animation-delay:' + (.3 + i * .15) + 's">' + t + '</span>').join('') + '</div>';
-  } else $('grade').innerHTML = r.win ? '<div class="g ' + r.grade + '">' + r.grade + '</div><div class="md">' + Object.entries(MEDALS).map(([m, why], i) => '<span class="' + (r.medals.includes(m) ? '' : 'off') + '" style="animation-delay:' + (.7 + i * .16) + 's">' + (r.medals.includes(m) ? '★ ' : '☆ ') + m + '<small>' + why + '</small></span>').join('') + '</div>' : '';
+  } else $('grade').innerHTML = r.win ? '<div class="g ' + r.grade + '">' + r.grade + '</div><div class="md">' + Object.entries(MEDALS).map(([m, why], i) => '<span class="' + (r.medals.includes(m) ? '' : 'off') + '" style="animation-delay:' + (.7 + i * .16) + 's">' + (r.medals.includes(m) ? '■ ' : '□ ') + m + '<small>' + why + '</small></span>').join('') + '</div>' : '';
   if (!g.P.training) $('gradeBar').innerHTML = r.win ? gradeBar(r) : '';
   $('end').classList.remove('hide'); $('tip').style.display = 'none'; playReplay($('replay'), g);
 }
@@ -338,13 +338,13 @@ function buildCards() {
   VILLAINS.forEach((P, i) => {
     let best = 0, bg = ''; try { best = +localStorage.getItem('gt3d-besttime-' + P.id + '-' + selD) || 0; bg = localStorage.getItem('gt3d-bestgrade-' + P.id + '-' + selD) || '' } catch (e) {}
     const b = document.createElement('button'); b.className = 'card' + (i === selV ? ' sel' : '');
-    b.innerHTML = '<div class="t"><span>' + P.tag + '</span><span>' + '★'.repeat(P.stars) + '</span></div><div class="nm" style="color:' + P.color + '">' + P.name + '</div><div class="m">AGE ' + P.age + ' · ' + P.look + '</div><div class="d">' + P.trait + '</div>' + (best ? '<div class="best">BEST CATCH ' + fmtTime(best, true) + (bg ? ' · GRADE ' + bg : '') + '</div>' : '<div class="best" style="color:var(--dim)">PAR ' + fmtTime(P.par * [1, 1.15, 1.3][selD]) + '</div>');
+    b.innerHTML = '<span class="n">0' + (i + 1) + '</span><span class="c"><b class="nm">' + P.name + '</b><span class="m">' + P.tag + ' · ' + P.look + '</span>' + (i === selV ? '<span class="d">' + P.trait + '</span>' : '') + '</span><span class="r"><b>' + (best ? fmtTime(best, true) : fmtTime(P.par * [1, 1.15, 1.3][selD])) + '</b><span class="m">' + (best ? 'BEST' + (bg ? ' · ' + bg : '') : 'PAR') + '<span class="st">' + '■'.repeat(P.stars) + '□'.repeat(3 - P.stars) + '</span></span>';
     b.onclick = () => { selV = i; buildCards() }; box.appendChild(b);
   });
-  // last cell: the training case, started with one click and highlighted until it was finished once
+  // the training case: one click starts it, and it says so until it was finished once
   let done = false; try { done = localStorage.getItem('gt3d-trained') === '1' } catch (e) {}
-  const t = document.createElement('button'); t.id = 'trainBtn'; t.className = 'card train' + (done ? '' : ' first'); t.innerHTML = '<div class="t"><span>TRAINING</span><span>3 MIN</span></div><div class="nm">' + (done ? 'Train again' : 'New here? Start') + '</div><div class="m">Nine short lessons with a colleague playing the suspect.</div><div class="best">CLICK TO BEGIN</div>';
-  t.onclick = () => { inTraining = true; start() }; box.appendChild(t);
+  const t = $('trainBtn'); t.classList.toggle('first', !done); $('trainNote').textContent = done ? 'nine short lessons' : 'new here? start with this';
+  t.onclick = () => { inTraining = true; start() };
 }
 document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { selD = +b.dataset.d; document.querySelectorAll('[data-d]').forEach(x => x.classList.toggle('sel', x === b)); buildCards() });
 let inTraining = false, coach = null;
@@ -379,7 +379,7 @@ const mv3 = new THREE.Vector3();
 function drawMarks() {
   const on = G && G.running && mode === 'room' && tw.t >= 1 && $('briefing').classList.contains('hide');
   for (const m of MARKS) {
-    m.el.classList.toggle('hide', !on || (m.a === 'coffee' && O.GRP_Mug.userData.busy)); if (!on) continue;
+    m.el.classList.toggle('hide', !on || (m.a === 'coffee' && !!O.GRP_Mug.userData.busy)); if (!on) continue;
     const g = O[m.o], home = g.userData.home; mv3.copy(home); mv3.y += m.up; mv3.project(camera); m.el.style.left = Math.max(70, Math.min(stage.clientWidth - 74, (mv3.x + 1) / 2 * stage.clientWidth)) + 'px'; m.el.style.top = (1 - mv3.y) / 2 * stage.clientHeight + 'px';
     const live = G.feeds.length, txt = { laptop: '<b>SPACE</b>LAPTOP<small>' + (live ? live + ' live feed' + (live > 1 ? 's' : '') : 'cameras, map, tools') + '</small>', coffee: '<b>C</b>COFFEE<small>' + (G.coffee ? '+35 bandwidth · ' + G.coffee + ' left' : 'empty') + '</small>', radio: '<b>R</b>RADIO<small>send a patrol</small>', file: '<b>F</b>CASE FILE<small>who he is</small>' }[m.a];
     if (txt !== m.txt) { m.el.innerHTML = txt; m.txt = txt } m.el.classList.toggle('go', coach ? coach.step && { laptop: 'SPACE', coffee: 'C', radio: 'R', file: 'F' }[m.a] === coach.step.key : m.a === 'laptop' || (m.a === 'coffee' && G.energy < 25 && G.coffee > 0));
@@ -393,7 +393,8 @@ function resize() {
 }
 addEventListener('resize', resize); resize();
 if (forcedQ != null) applyQuality(forcedQ);
-if (document.fonts) document.fonts.ready.then(() => { resetStatic(); if (G) { caseFile.draw(G.P); fileTex.needsUpdate = true } });
+// canvases do not trigger font downloads by themselves
+if (document.fonts) Promise.all(['400 16px "JetBrains Mono"', '700 16px "JetBrains Mono"', '800 40px Syne', '700 40px Rajdhani'].map(f => document.fonts.load(f))).catch(() => {}).then(() => { resetStatic(); if (G) { caseFile.draw(G.P); fileTex.needsUpdate = true } });
 const clock = new THREE.Clock(); let frame = 0, mx = 0, my = 0;
 addEventListener('pointermove', e => { mx = e.clientX / innerWidth - .5; my = e.clientY / innerHeight - .5 });
 function loop() {
@@ -406,7 +407,7 @@ function loop() {
   }
   for (let i = anims.length - 1; i >= 0; i--) { const a = anims[i]; a.t += dt; const k = Math.min(1, a.t / a.dur); a.fn(k); if (k >= 1) { anims.splice(i, 1); a.done && a.done() } }
   // hover glow on props
-  for (const [m, grp] of hoverMats) { const on = hoverGrp && hoverGrp.name === grp; m.material.emissive && m.material.emissive.setHex(on ? 0x0a3a44 : 0x000000) }
+  for (const [m, grp] of hoverMats) { const on = hoverGrp && hoverGrp.name === grp; m.material.emissive && m.material.emissive.setHex(on ? 0x2c2b29 : 0x000000) }
   if (O.LaptopScreen && (mode === 'laptop' || frame % 3 === 0)) {
     if (frame % Q.uiEvery === 0) { laptop.draw(G); laptopTex.needsUpdate = true }
     const rects = G ? laptop.feedRects() : [];
@@ -429,8 +430,8 @@ function loop() {
     O.RadioLED.material.emissiveIntensity = k * 12; radioLight.intensity = k * .5; O.RadioLED.getWorldPosition(radioLight.position);
   }
   // the room answers to the game: the laptop throws patrol colours on the desk during a pursuit
-  if (G && G.chase && G.running) { screenGlow.color.setHex(Math.sin(t * 9) > 0 ? 0xff4050 : 0x4070ff); screenGlow.intensity = mode === 'laptop' ? .8 : 1.7 }
-  else { screenGlow.color.setHex(0x55e0ff); screenGlow.intensity = .7 + Math.sin(t * 13) * .05 }
+  if (G && G.chase && G.running) { screenGlow.color.setHex(Math.sin(t * 9) > 0 ? 0xffffff : 0x55534f); screenGlow.intensity = mode === 'laptop' ? .8 : 1.7 }
+  else { screenGlow.color.setHex(0xe8e6e0); screenGlow.intensity = .7 + Math.sin(t * 13) * .05 }
   drawMarks(); drawCoach();
   { const f = G && laptop.app === 'cctv' && laptop.feedRects()[0], n = f && nodes[f.node]; audio.update(dt, { G, mode, app: laptop.app, feed: n && n.camPos ? n : null, basis: n && camBasis(n), cars: city ? city.actors.car : [], shot: !!laptop.shot, over: !$('end').classList.contains('hide') }) }
   if (G) $('clock').textContent = fmtTime(G.now);
