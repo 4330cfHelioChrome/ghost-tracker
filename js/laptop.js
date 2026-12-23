@@ -368,6 +368,19 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
         g.globalAlpha = 1;
       }
     }
+    if (n.dash && !(st.lock && st.lock.node === f.node && G.now - st.lock.t < 4.5)) {   // pursuit: the chasing patrol points him out
+      const sl = G.sightline(n.dash), q = sl && sl.clear && eye.track && eye.track(f.node), m = sl && Math.round(sl.d) + 'm';
+      if (q) {
+        const bh = Math.max(52, q.h * h * 1.35), bw = G.P.mode === 'car' ? bh * 1.7 : bh * .7, cx = x + q.x * w, cy = Math.min(y + q.y * h, y + h - 40 - bh / 2), t = 'SUSPECT · ' + m;
+        g.strokeStyle = paper(.7); g.lineWidth = 6; g.strokeRect(cx - bw / 2, cy - bh / 2, bw, bh); g.strokeStyle = UI.ink; g.lineWidth = 2.5; g.strokeRect(cx - bw / 2, cy - bh / 2, bw, bh);
+        g.font = strong(17); g.textAlign = 'center'; const lw = g.measureText(t).width + 16, lx = Math.max(x + lw / 2 + 4, Math.min(x + w - lw / 2 - 4, cx)), ly = Math.max(y + fs + 18, cy - bh / 2 - 30);
+        g.fillStyle = UI.ink; g.fillRect(lx - lw / 2, ly, lw, 25); g.fillStyle = UI.bg; g.fillText(t, lx, ly + 18);
+      } else if (sl) {   // not in the picture: which way to look
+        const back = sl.ahead < 0 && Math.abs(sl.side) < 9, s = sl.side < 0 ? -1 : 1, t = back ? 'SUSPECT BEHIND · ' + m : s < 0 ? '◀ SUSPECT LEFT · ' + m : 'SUSPECT RIGHT · ' + m + ' ▶';
+        g.font = strong(18); const lw = g.measureText(t).width + 24, lx = back ? x + w / 2 - lw / 2 : s < 0 ? x + 14 : x + w - lw - 14, ly = back ? y + h - 80 : y + h * .5;
+        g.fillStyle = UI.ink; g.fillRect(lx, ly, lw, 32); g.fillStyle = UI.bg; g.textAlign = 'left'; g.fillText(t, lx + 12, ly + 22);
+      }
+    }
     if (big) {   // digital zoom: follows the cursor, or stays on him after a tag
       const lk = st.lock && st.lock.node === f.node && G.now - st.lock.t < 4.5 && eye.track && eye.track(f.node), over = hov(x, y, w, h - 30);
       if (lk || over) {
