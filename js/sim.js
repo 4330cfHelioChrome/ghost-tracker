@@ -401,7 +401,7 @@ export function createGame(vIndex, dIndex, hooks) {
     }
     if (key === 'dispatch') {
       const best = G.nearestPatrol(node); mark('order', node.x, node.y, 'P' + best.id);
-      best.order = node.id; best.wait = 0; say('YOU', 'P' + best.id + ', move to ' + place(node) + '. Over.', 'c');
+      best.order = node.id; best.wait = 0; G.sent = best; say('YOU', 'P' + best.id + ', move to ' + place(node) + '. Over.', 'c');
       G.stats.dispatch++; const pid = best.id; G.later.push({ t: G.now + 1.2, f: () => say('P' + pid, 'Copy. Rolling to ' + place(node) + '.', '') });   // game time, not wall clock
       return true;
     }
