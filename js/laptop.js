@@ -108,12 +108,12 @@ function overlay(g, G, s, L) {
     g.fillStyle = UI.ink; g.font = mono(px(12), 600); g.textAlign = 'center'; g.fillText((z.kind === 'traffic' ? 'LIGHTS RED ' : 'DRONE NET ') + Math.ceil(z.until - now) + 's', z.x, z.y - z.r - px(5));
   }
   if (L.cams) for (const n of nodes) if (n.cam) camGlyph(g, n, s, L.camHi ? UI.ink : ink(.55), L.camHi);
-  if (L.feeds) for (const f of G.feeds) {
-    const n = nodes[f.node], B = camBasis(n), a = Math.atan(CAM.spread);
+  if (L.feeds) for (const f of L.dash ? [...G.feeds, L.dash.dash] : G.feeds) {
+    const n = G.cam(f.node), B = camBasis(n), a = Math.atan(CAM.spread);
     const gr = g.createRadialGradient(B.x, B.y, 0, B.x, B.y, CAM.far); gr.addColorStop(0, ink(.28)); gr.addColorStop(1, ink(.02));
     g.fillStyle = gr; g.strokeStyle = ink(.7); g.lineWidth = px(1.2);
     g.beginPath(); g.moveTo(B.x, B.y); g.arc(B.x, B.y, CAM.far, n.heading - a, n.heading + a); g.closePath(); g.fill(); g.stroke();
-    g.fillStyle = UI.ink; g.font = mono(px(12), 700); g.textAlign = 'center'; g.fillText(n.camId, n.x, n.y + px(22));
+    g.fillStyle = UI.ink; g.font = mono(px(12), 700); g.textAlign = 'center'; if (!n.dash) g.fillText(n.camId, n.x, n.y + px(22));
   }
   if (L.tips) for (const t of G.tips) { const tap = t.kind === 'tap', a = Math.max(0, 1 - (now - t.t) / (tap ? 40 : 25)); g.strokeStyle = ink(a); g.fillStyle = ink(a * .06); g.beginPath(); g.arc(t.x, t.y, t.r, 0, 7); g.fill(); g.setLineDash(tap ? [px(14), px(5)] : [px(3), px(6)]); g.lineWidth = px(1.5); g.beginPath(); g.arc(t.x, t.y, t.r, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = ink(a); g.font = mono(px(12), 600); g.textAlign = 'center'; g.fillText(tap ? 'PHONE TAP · HEADING HERE?' : 'CITIZEN TIP · SEEN HERE', t.x, t.y - t.r - px(5)) }
   if (L.locks) for (const k in G.locks) if (G.locks[k] > now) { const n = nodes[k]; g.strokeStyle = UI.ink; g.lineWidth = px(3); g.beginPath(); g.arc(n.x, n.y, px(13), 0, 7); g.moveTo(n.x - px(8), n.y - px(8)); g.lineTo(n.x + px(8), n.y + px(8)); g.moveTo(n.x + px(8), n.y - px(8)); g.lineTo(n.x - px(8), n.y + px(8)); g.stroke(); g.fillStyle = UI.ink; g.font = mono(px(12), 700); g.textAlign = 'center'; g.fillText('CLOSED ' + Math.ceil(G.locks[k] - now) + 's', n.x, n.y + px(28)) }
@@ -156,7 +156,7 @@ function overlay(g, G, s, L) {
 export function createLaptop(onAction, eye = {}) {   // eye.track(node): where he sits in a feed, eye.hints(): assistant on or off
   const cv = document.createElement('canvas'); cv.width = SW; cv.height = SH;
   const g = cv.getContext('2d');
-  const st = { app: 'map', px: -1, py: -1, hits: [], views: [], feeds: [], main: null, seenLog: 0, flash: null, lastOpened: null, G: null, floats: [], prev: null, ghostE: 100, ghostT: 0, pre: null, preNext: null, lock: null, shot: null, routes: null, routeT: -1, adv: null, advT: -1 };
+  const st = { app: 'map', px: -1, py: -1, hits: [], views: [], feeds: [], main: null, dash: null, seenLog: 0, flash: null, lastOpened: null, G: null, floats: [], prev: null, ghostE: 100, ghostT: 0, pre: null, preNext: null, lock: null, shot: null, routes: null, routeT: -1, adv: null, advT: -1 };
   const clockS = () => performance.now() / 1000;
 
   /* --- primitives --- */
@@ -292,6 +292,12 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
       st.hits.push({ x: 0, y, w: 100, h: 120, act: () => setApp(a.key) });
     });
   }
+  // patrol dashcam on the main screen; without a patrol: the next one, starting with whoever is chasing, then back to the cameras
+  function openDash(p) { st.dash = p || null; st.app = 'cctv'; onAction({ type: p ? 'dash' : 'app', key: 'cctv' }) }
+  function nextDash(G) {
+    if (st.app === 'cctv' && st.dash) return openDash(G.police[G.police.indexOf(st.dash) + 1]);
+    openDash(G.chase ? G.chase.p : G.police[0]);
+  }
   function setApp(k) { st.app = k; onAction({ type: 'app', key: k }) }
 
   /* --- apps --- */
@@ -303,9 +309,10 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
     g.fillStyle = paper(.88); g.fillRect(cx, cy, 314, 190); g.strokeStyle = UI.line; g.strokeRect(cx + .5, cy + .5, 313, 189);
     g.fillStyle = UI.dim; g.font = mono(13, 700); g.textAlign = 'left'; g.fillText('PATROL UNITS', cx + 14, cy + 22);
     G.police.forEach((p, i) => {
-      const yy = cy + 52 + i * 44; g.fillStyle = UI.ink; g.font = strong(22); g.fillText('P' + p.id, cx + 14, yy);
+      const yy = cy + 52 + i * 44; if (hov(cx + 1, yy - 24, 312, 43)) { g.fillStyle = ink(.1); g.fillRect(cx + 1, yy - 24, 312, 43); st.tip = 'OPEN P' + p.id + ' DASHCAM · FREE' }
+      st.hits.push({ x: cx, y: yy - 24, w: 314, h: 43, act: () => openDash(p) }); g.fillStyle = UI.ink; g.font = strong(22); g.fillText('P' + p.id, cx + 14, yy);
       g.fillStyle = UI.mid; g.font = mono(14);
-      const where = district(p.mv.x, p.mv.y), task = G.chase && G.chase.p === p ? (G.now < p.stun ? 'SHAKEN OFF · RECOVERING' : 'IN PURSUIT') : p.order != null ? 'EN ROUTE ' + place(nodes[p.order]).toUpperCase() : G.lastKnown ? 'CHASING LAST FIX' : 'HOLDING';
+      const where = district(p.mv.x, p.mv.y), task = duty(G, p);
       g.fillText(where, cx + 60, yy - 6); g.fillStyle = p.order != null ? UI.ink : UI.dim; g.fillText(task.slice(0, 28), cx + 60, yy + 12);
     });
     if (G.radioArmed) { const t = 'RADIO KEYED  ·  CLICK WHERE A PATROL SHOULD GO'; g.font = strong(22); const w = g.measureText(t).width + 40, rx = x + 370 + (mw - 730) / 2 - w / 2; g.fillStyle = ink(.95); g.fillRect(rx, y + 14, w, 40); g.fillStyle = UI.bg; g.textAlign = 'left'; g.fillText(t, rx + 20, y + 41) }
@@ -314,13 +321,14 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
 
   function liveFeeds(G) {
     const alive = G.feeds;
-    if (G.lastOpened && G.lastOpened !== st.lastOpened) { st.lastOpened = G.lastOpened; st.main = G.lastOpened.node }
+    if (G.lastOpened && G.lastOpened !== st.lastOpened) { st.lastOpened = G.lastOpened; st.main = G.lastOpened.node; st.dash = null }
     let main = alive.find(f => f.node === st.main) || alive[alive.length - 1] || null;
     if (main) st.main = main.node;
+    if (st.dash) return { main: st.dash.dash, others: alive };
     return { main, others: alive.filter(f => f !== main) };
   }
   function feedChrome(G, f, x, y, w, h, big) {
-    const n = nodes[f.node], fs = big ? 20 : 14;
+    const n = G.cam(f.node), fs = big ? 20 : 14;
     if (f.ready > G.now) {   // still breaching the camera: no picture yet
       const k = 1 - (f.ready - G.now) / TRACE.breach;
       g.fillStyle = UI.bg; g.fillRect(x, y, w, h); g.strokeStyle = UI.line; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, w - 1, h - 1);
@@ -335,8 +343,8 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
     g.fillStyle = ink((G.now * 2 | 0) % 2 ? 1 : .25); g.beginPath(); g.arc(x + w - (big ? 64 : 48), y + (fs + 14) / 2, big ? 6 : 4, 0, 7); g.fill();
     g.fillStyle = UI.ink; g.textAlign = 'right'; g.fillText('REC', x + w - 10, y + fs + 4);
     g.fillStyle = paper(.45); g.fillRect(x, y + h - fs - 12, w, fs + 12);
-    g.textAlign = 'left'; g.fillStyle = ink(.9); g.font = mono(fs - 2); g.fillText('23:4' + (Math.floor(G.now / 60) % 10) + ':' + String(Math.floor(G.now) % 60).padStart(2, '0') + '  ·  ' + Math.ceil(f.until - G.now) + 's LEFT', x + 10, y + h - 9);
-    g.fillStyle = UI.ink; g.fillRect(x, y + h - 3, w * Math.max(0, Math.min(1, (f.until - G.now) / FEED_TIME)), 3);
+    g.textAlign = 'left'; g.fillStyle = ink(.9); g.font = mono(fs - 2); g.fillText('23:4' + (Math.floor(G.now / 60) % 10) + ':' + String(Math.floor(G.now) % 60).padStart(2, '0') + '  ·  ' + (n.dash ? Math.round(G.speed(n.dash) * 3.6) + ' KM/H  ·  ' + duty(G, n.dash) : Math.ceil(f.until - G.now) + 's LEFT'), x + 10, y + h - 9);
+    g.fillStyle = UI.ink; if (!n.dash) g.fillRect(x, y + h - 3, w * Math.max(0, Math.min(1, (f.until - G.now) / FEED_TIME)), 3);
     if (G.coach && G.coach.point) {   // training: point him out if the player has not found him yet
       const q = eye.track && eye.track(f.node);
       if (q) { const cx = x + q.x * w, cy = y + q.y * h, r = Math.max(26, q.h * h * .9) + 4 * Math.sin(clockS() * 5); g.strokeStyle = UI.ink; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke(); if (big) { g.font = strong(18); g.textAlign = 'center'; const lw = g.measureText('CLICK HIM').width + 16; g.fillStyle = UI.ink; g.fillRect(cx - lw / 2, cy - r - 32, lw, 25); g.fillStyle = UI.bg; g.fillText('CLICK HIM', cx, cy - r - 13) } }
@@ -366,10 +374,22 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
       const label = fl.ok ? 'TAG CONFIRMED · PATROLS ON THE WAY' : fl.kind === 'd' ? 'DOUBLE · NO RED CASE' : 'CIVILIAN · NO MATCH', fz = big ? 28 : 15; g.font = strong(fz); const lw = g.measureText(label).width + 30, ly = y + h - fz - (big ? 60 : 34); g.fillStyle = fl.ok ? UI.ink : UI.bg; g.fillRect(x + w / 2 - lw / 2, ly, lw, fz + 14); g.strokeStyle = UI.ink; g.lineWidth = 1.5; g.strokeRect(x + w / 2 - lw / 2, ly, lw, fz + 14); g.fillStyle = fl.ok ? UI.bg : UI.ink; g.fillText(label, x + w / 2, ly + fz + 3);
     }
   }
+  const duty = (G, p) => G.chase && G.chase.p === p ? (G.now < p.stun ? 'SHAKEN OFF · RECOVERING' : 'IN PURSUIT') : p.order != null ? 'EN ROUTE ' + place(nodes[p.order]).toUpperCase() : G.lastKnown ? 'CHASING LAST FIX' : 'HOLDING';
+  function dashRow(G, x, y, w) {   // one button per patrol car
+    g.fillStyle = UI.dim; g.font = mono(14, 700); g.textAlign = 'left'; g.fillText('PATROL DASHCAMS', x + 4, y); g.textAlign = 'right'; g.font = mono(13); g.fillText('FREE · NO TRACE · KEY V', x + w - 2, y);
+    const bw = (w - 16) / 3;
+    G.police.forEach((p, i) => {
+      const bx = x + i * (bw + 8), by = y + 10, on = st.dash === p, h = hov(bx, by, bw, 46), hot = G.chase && G.chase.p === p, k = .5 + .5 * Math.sin(clockS() * 6);
+      g.fillStyle = on ? UI.ink : ink(h ? .1 : .02); g.fillRect(bx, by, bw, 46); g.strokeStyle = hot && !on ? ink(.35 + .65 * k) : UI.line; g.lineWidth = hot ? 2 : 1; g.strokeRect(bx + .5, by + .5, bw - 1, 45);
+      g.textAlign = 'left'; g.fillStyle = on ? UI.bg : UI.ink; g.font = strong(18); g.fillText('P' + p.id, bx + 12, by + 20);
+      g.fillStyle = on ? UI.bg : UI.dim; g.font = mono(12); g.fillText(hot ? 'ON HIM' : G.speed(p) ? 'DRIVING' : 'PARKED', bx + 12, by + 37);
+      st.hits.push({ x: bx, y: by, w: bw, h: 46, act: () => openDash(on ? null : p) });
+    });
+  }
   function appCctv(G) {
     const lw = 440;
     panel(AX, AY, lw, AH, 'CAMERA NETWORK');
-    mapView(G, AX + 10, AY + 32, (lw - 20) / W, { cams: 1, camHi: 1, feeds: 1, fix: 1, tips: 1, police: 1, hints: 1 }, { filter: n => n.cam, col: UI.ink, radius: 0, no: 'NO CAMERA HERE', cost: n => ({ bw: 15, tr: G.feeds.some(f => f.node === n.id) ? TRACE.refresh : TRACE.hack }), tip: n => { const again = G.feeds.some(f => f.node === n.id); return (again ? 'EXTEND ' : 'HACK ') + n.camId + ' · -15 BANDWIDTH · +' + (again ? TRACE.refresh : TRACE.hack) + ' TRACE' }, onClick: n => onAction({ type: 'cam', node: n }) });
+    mapView(G, AX + 10, AY + 32, (lw - 20) / W, { cams: 1, camHi: 1, feeds: 1, dash: st.dash, fix: 1, tips: 1, police: 1, hints: 1 }, { filter: n => n.cam, col: UI.ink, radius: 0, no: 'NO CAMERA HERE', cost: n => ({ bw: 15, tr: G.feeds.some(f => f.node === n.id) ? TRACE.refresh : TRACE.hack }), tip: n => { const again = G.feeds.some(f => f.node === n.id); return (again ? 'EXTEND ' : 'HACK ') + n.camId + ' · -15 BANDWIDTH · +' + (again ? TRACE.refresh : TRACE.hack) + ' TRACE' }, onClick: n => onAction({ type: 'cam', node: n }) });
     let y = AY + 32 + H * (lw - 20) / W + 22;
     g.fillStyle = UI.dim; g.font = mono(14, 700); g.textAlign = 'left'; g.fillText('LIVE FEEDS  ' + G.feeds.length + '/4', AX + 14, y); y += 12;
     const { main, others } = liveFeeds(G);
@@ -379,9 +399,10 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
       g.fillStyle = on ? UI.bg : UI.mid; g.font = strong(18); g.fillText(n.camId + '  ' + place(n).toUpperCase(), AX + 24, y + 22);
       g.fillStyle = on ? paper(.15) : ink(.1); g.fillRect(AX + 24, y + 34, lw - 120, 3); g.fillStyle = on ? UI.bg : UI.ink; g.fillRect(AX + 24, y + 34, (lw - 120) * Math.max(0, (f.until - G.now) / FEED_TIME), 3);
       g.fillStyle = on ? UI.bg : UI.dim; g.font = mono(14); g.textAlign = 'right'; g.fillText(Math.ceil(f.until - G.now) + 's', AX + lw - 22, y + 40); g.textAlign = 'left';
-      st.hits.push({ x: AX + 10, y, w: lw - 20, h: 52, act: () => { st.main = f.node } }); y += 58;
+      st.hits.push({ x: AX + 10, y, w: lw - 20, h: 52, act: () => { st.main = f.node; st.dash = null } }); y += 58;
     }
     g.fillStyle = UI.dim; g.font = mono(14); y = Math.max(y + 10, AY + AH - 120);
+    dashRow(G, AX + 10, y - (G.traceLock > G.now ? 162 : 132), lw - 20);
     {   // who to look for on the feeds
       const ty = y - (G.traceLock > G.now ? 64 : 34);
       g.fillStyle = G.P.color; g.fillRect(AX + 14, ty - 14, 18, 18); g.strokeStyle = ink(.35); g.lineWidth = 1; g.strokeRect(AX + 14.5, ty - 13.5, 17, 17);
@@ -397,7 +418,7 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
     if (main && hov(fx, AY, fw, fh)) { g.strokeStyle = UI.ink; g.lineWidth = 2; const cx = st.px, cy = st.py; g.beginPath(); g.arc(cx, cy, 18, 0, 7); g.moveTo(cx - 28, cy); g.lineTo(cx - 10, cy); g.moveTo(cx + 10, cy); g.lineTo(cx + 28, cy); g.moveTo(cx, cy - 28); g.lineTo(cx, cy - 10); g.moveTo(cx, cy + 10); g.lineTo(cx, cy + 28); g.stroke() }
     for (let i = 0; i < 3; i++) {
       const x = fx + i * (tw + 12), y2 = AY + fh + 12, f = others[i];
-      if (f) { feedChrome(G, f, x, y2, tw, th, false); st.hits.push({ x, y: y2, w: tw, h: th, act: () => { st.main = f.node } }) }
+      if (f) { feedChrome(G, f, x, y2, tw, th, false); st.hits.push({ x, y: y2, w: tw, h: th, act: () => { st.main = f.node; st.dash = null } }) }
       else { panel(x, y2, tw, th); g.fillStyle = UI.off; g.font = mono(14); g.textAlign = 'center'; g.fillText('EMPTY SLOT', x + tw / 2, y2 + th / 2 + 5) }
     }
     const by = AY + fh + 12 + th + 12; panel(fx, by, fw, AY + AH - by, 'TAG LOG');
@@ -562,10 +583,10 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
     }
   }
   return {
-    canvas: cv, draw, pointer, click, setApp, get app() { return st.app },
+    canvas: cv, draw, pointer, click, setApp, dash: nextDash, get app() { return st.app },
     feedRects: () => st.feeds, get zoom() { return st.zoom },
     flash: (node, ok, t, fx, fy, kind) => { st.flash = { node, ok, t, fx, fy, kind }; if (ok) st.lock = { node, t } },
     startShot: node => { st.shot = { node, t: clockS() } }, endShot: () => { st.shot = null }, get shot() { return st.shot && { node: st.shot.node, u: clockS() - st.shot.t } },
-    reset: () => { st.app = 'cctv'; st.main = null; st.seenLog = 0; st.lastOpened = null; st.shot = st.lock = st.flash = st.adv = st.prev = null; st.routeT = st.advT = -1; st.floats = []; st.ghostE = 100; st.ghostT = 0 }
+    reset: () => { st.app = 'cctv'; st.main = st.dash = null; st.seenLog = 0; st.lastOpened = null; st.shot = st.lock = st.flash = st.adv = st.prev = null; st.routeT = st.advT = -1; st.floats = []; st.ghostE = 100; st.ghostT = 0 }
   };
 }
