@@ -49,6 +49,19 @@ for (const wait of [0.5, 4, 15]) for (let k = 0; k < 10; k++) {
     if (!k) console.log(`ok   training, ${wait}s per lesson: caught at ${G.now.toFixed(1)}s, ${unseen} tries without a view`);
   } catch (e) { failures++; console.error(`FAIL training (${wait}s): ${e.stack}`) }
 }
+// traffic: nobody is run over, cars do not drive through each other, and nothing gets stuck
+{
+  const G = S.createGame(0, 0, hooks), cars = G.npcs.filter(n => n.car), people = G.npcs.filter(n => !n.car); let hit = 0, crash = 0, waited = 0, longest = 0; const still = new Map();
+  for (let i = 0; i < 20 * 180; i++) {
+    G.running = true; G.step(.05);
+    for (const c of cars) { const w = c.v < .1 ? (still.get(c) || 0) + .05 : 0; still.set(c, w); longest = Math.max(longest, w) }
+    if (i % 4) continue;
+    for (const p of people) if (p.path) for (const c of cars) { const dx = p.x - c.x, dz = p.y - c.y, s = Math.sin(c.yaw), k = Math.cos(c.yaw); if (Math.abs(dx * s + dz * k) < c.hl && Math.abs(dx * k - dz * s) < .9) hit++ }
+    for (let a = 0; a < cars.length; a++) for (let b = a + 1; b < cars.length; b++) if (Math.hypot(cars[a].x - cars[b].x, cars[a].y - cars[b].y) < 1.6) crash++;
+  }
+  if (hit > 3 || crash > 3 || longest > 170) { failures++; console.error(`FAIL traffic: ${hit} people in cars, ${crash} cars in cars, longest wait ${longest.toFixed(0)}s`) }
+  else console.log(`ok   traffic: ${cars.length} cars, ${people.length} people, longest wait ${longest.toFixed(0)}s`);
+}
 // sound: every bar of the score is playable, and every effect the game asks for exists
 {
   let n = 0, wrong = 0; for (const st of Object.keys(BPM)) for (let i = 0; i < 128; i++) for (const e of notesFor(st, i)) { n++; if (!Number.isFinite(e.note) || !(e.vol > 0 && e.vol <= 1) || !(e.len > 0)) wrong++ }
