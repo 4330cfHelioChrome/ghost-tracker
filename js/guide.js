@@ -18,7 +18,7 @@ export function advise(G, plain) {
     return out('P' + G.chase.p.id + ' is on him. Freeze the lights around him, or radio another patrol to cut him off.', { app: 'traffic', key: 'R', nodes: [lk.node] });
   }
   if (G.energy < 20 && G.coffee > 0) return out('Bandwidth is nearly gone. Drink some coffee: every sip gives 35.', { key: 'C' });
-  if (G.traceLock > G.now) return out('Cameras are locked. Use red-light sensors or close a station until they come back.', { app: 'traffic', nodes: lk ? [lk.node] : [] });
+  if (G.traceLock > G.now) return out('Cameras are locked. Patrol dashcams still work (V), and so do red-light sensors and closed stations.', { app: 'traffic', key: 'V', nodes: lk ? [lk.node] : [] });
   if (age < 15) return out(age < 5 ? 'Fix confirmed. All free patrols are driving to it. Keep him in sight.' : 'The fix is getting old. Tag him again, or radio a patrol to where he is heading.', { key: 'R', nodes: lk ? [lk.node] : [] });
   if (G.trace > 70) return out('TRACE is high. Close in with patrols and sensors, let the cameras cool down.', { app: 'traffic' });
   if (live.length && live.every(f => G.now - f.ready > 7)) {
