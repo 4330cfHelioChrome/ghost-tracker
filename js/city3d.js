@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { nodes, edges, camBasis, riverY, rng, nid, COLS, ROWS } from './sim.js';
+import { createPaths } from './paths.js';
 
 const ROAD_W = { alley: 5, road: 10, hwy: 14 };
 const SKIN = [0xd9b08c, 0xc69774, 0xe8c4a2, 0xb5835f, 0xa0704f];
@@ -732,6 +733,8 @@ export function createCity(kitRoot) {
   const clear = (x, z, r = 7) => !camSpots.some(c => Math.hypot(c[0] - x, c[1] - z) < r);
 
   /* ---- street furniture ---- */
+  // solid(): the prop placed last takes up this much ground (half sizes across/along it, rounding), so people walk around it
+  const paths = createPaths(segs), solid = (hx, hz, r = 0) => paths.add(O3.position.x, O3.position.z, O3.rotation.y, hx, hz, r);
   const lampI = new Inst(scene, kit('StreetLamp'), 400), poleI = new Inst(scene, kit('UtilityPole'), 400), treeI = new Inst(scene, kit('Tree'), 600);
   const sigI = new Inst(scene, kit('TrafficLight'), 200, true), stopI = new Inst(scene, kit('BusStop'), 40), vendI = new Inst(scene, kit('VendingMachine'), 120, false, true);   // signals change colour every frame
   const trashI = new Inst(scene, kit('TrashBags'), 300, false, true), bollI = new Inst(scene, kit('Bollard'), 600, false, true), coneI = new Inst(scene, kit('TrafficCone'), 120, false, true), barI = new Inst(scene, kit('Barricade'), 60, false, true), holeI = new Inst(scene, kit('Manhole'), 300, false, true);
@@ -740,47 +743,50 @@ export function createCity(kitRoot) {
   const railI = new Inst(scene, kit('GuardRail'), 1400, false, true), tentI = new Inst(scene, kit('Pojangmacha'), 40), tableI = new Inst(scene, kit('TableSet'), 160, false, true), plantI = new Inst(scene, kit('Planter'), 300, false, true);
   const aframeI = new Inst(scene, kit('AFrameSign'), 200, false, true), bikeI = new Inst(scene, kit('DeliveryBike'), 120, false, true), cctvI = new Inst(scene, kit('CCTVPole'), 60), metroI = new Inst(scene, kit('MetroEntrance'), 12);
   const tentGlow = [];
+  const metroSpots = nodes.filter(n => n.st).map(n => { const s = segs.find(q => (q.A === n || q.Bn === n) && q.e.type === 'road'); return s && { n, s, d: s.A === n ? s.ra + 11 : s.L - s.rb - 11 } }).filter(Boolean);
+  const atMetro = (s, side, d) => side > 0 && metroSpots.some(m => m.s === s && Math.abs(m.d - d) < 5);   // no shop-front clutter inside a station entrance
   const at = (s, side, off, along) => { const p = s.P(along, side * off); return { x: p[0], z: p[1], yaw: Math.atan2(s.dx, s.dz) + (side > 0 ? 0 : Math.PI) } };   // side +1 = right of A->B, prop +X faces the road
   for (const s of segs) {
     const { w, L, ra, rb } = s, len = L - ra - rb;
     if (s.e.type === 'road') {
       for (let d = ra + 6, k = 0; d < L - rb - 4; d += 13, k++) {
         const sd = k % 2 ? 1 : -1;
-        const t = at(s, sd, w / 2 + 1.2, d), id = !clear(t.x, t.z, 11) ? -1 : treeI.add(place(t.x, .16, t.z, R() * 6, .85 + R() * .35)); treeI.tint(id, 'Leaf_Tint', col.setHSL(.27 + R() * .08, .35 + R() * .2, .14 + R() * .08));
-        const l = at(s, -sd, w / 2 + .6, d + 6.5); if (clear(l.x, l.z, 9)) { lampI.add(place(l.x, .16, l.z, l.yaw)); const lp = s.P(d + 6.5, -sd * (w / 2 + .6 - 1.95)); pools.push([lp[0], lp[1], 1]) }
+        const t = at(s, sd, w / 2 + 1.2, d), id = !clear(t.x, t.z, 11) ? -1 : treeI.add(place(t.x, .16, t.z, R() * 6, .85 + R() * .35)); if (clear(t.x, t.z, 11)) solid(0, 0, .3); treeI.tint(id, 'Leaf_Tint', col.setHSL(.27 + R() * .08, .35 + R() * .2, .14 + R() * .08));
+        const l = at(s, -sd, w / 2 + .6, d + 6.5); if (clear(l.x, l.z, 9)) { lampI.add(place(l.x, .16, l.z, l.yaw)); solid(0, 0, .21); const lp = s.P(d + 6.5, -sd * (w / 2 + .6 - 1.95)); pools.push([lp[0], lp[1], 1]) }
       }
-      if (len > 40 && R() < .6) { const t = at(s, 1, w / 2 + 2.3, ra + len * (.35 + R() * .3)); stopI.add(place(t.x, .16, t.z, t.yaw)) }
-      for (let k = 0; k < 3; k++) if (R() < .5) { const t = at(s, R() < .5 ? 1 : -1, 11.1, ra + R() * len); const id = vendI.add(place(t.x, 0, t.z, t.yaw)); vendI.tint(id, 'VendBody_Tint', col.set(pick([0xc8202a, 0x1f5fd0, 0xe8e8e8, 0x2a2a2a]))) }
-      for (const sg of [-1, 1]) for (const d of [ra + 4.4, L - rb - 4.4]) for (let k = -1; k <= 1; k++) { const t = at(s, sg, w / 2 + .45, d + k * 1.3); bollI.add(place(t.x, .16, t.z)) }
+      if (len > 40 && R() < .6) { const t = at(s, 1, w / 2 + 2.3, ra + len * (.35 + R() * .3)); stopI.add(place(t.x, .16, t.z, t.yaw)); solid(.85, 2.1) }
+      for (let k = 0; k < 3; k++) if (R() < .5) { const t = at(s, R() < .5 ? 1 : -1, 11.1, ra + R() * len); const id = vendI.add(place(t.x, 0, t.z, t.yaw)); solid(.42, .47); vendI.tint(id, 'VendBody_Tint', col.set(pick([0xc8202a, 0x1f5fd0, 0xe8e8e8, 0x2a2a2a]))) }
+      for (const sg of [-1, 1]) for (const d of [ra + 4.4, L - rb - 4.4]) for (let k = -1; k <= 1; k++) { const t = at(s, sg, w / 2 + .45, d + k * 1.3); bollI.add(place(t.x, .16, t.z)); solid(0, 0, .09) }
       // pedestrian guard rails in runs along the kerb, broken for crossings and bus stops
-      for (const sg of [-1, 1]) { let d = ra + 8; while (d < L - rb - 8) { const run = 3 + Math.floor(R() * 6); if (R() < .55) for (let k = 0; k < run && d < L - rb - 8; k++, d += 2.55) { const t = at(s, sg, w / 2 + .35, d); railI.add(place(t.x, .16, t.z, t.yaw)) } d += 5 + R() * 10 } }
+      for (const sg of [-1, 1]) { let d = ra + 8; while (d < L - rb - 8) { const run = 3 + Math.floor(R() * 6); if (R() < .55) for (let k = 0; k < run && d < L - rb - 8; k++, d += 2.55) { const t = at(s, sg, w / 2 + .35, d); railI.add(place(t.x, .16, t.z, t.yaw)); solid(.04, 1.25) } d += 5 + R() * 10 } }
       // shop-front life: convenience-store tables, planters, sandwich boards, parked delivery bikes
       for (let d = ra + 7; d < L - rb - 6; d += 4 + R() * 6) {
-        const sg = R() < .5 ? 1 : -1, r = R();
-        if (r < .14) { const t = at(s, sg, w / 2 + 4.6, d); const id = tableI.add(place(t.x, .16, t.z, R() * 6)); tableI.tint(id, 'Table_Tint', col.set(pick([0x2f7a3e, 0x2f7a3e, 0xe8e8e8, 0x2a5aa8]))) }
-        else if (r < .3) { const t = at(s, sg, w / 2 + 5.6, d); const id = plantI.add(place(t.x, .16, t.z, t.yaw + Math.PI / 2)); plantI.tint(id, 'Leaf_Tint', col.setHSL(.28 + R() * .06, .35, .16 + R() * .06)) }
-        else if (r < .42) { const t = at(s, sg, w / 2 + 5.2, d); aframeI.add(place(t.x, .16, t.z, t.yaw + (R() - .5) * .6)) }
-        else if (r < .52) { const t = at(s, sg, w / 2 + 1.4, d); const id = bikeI.add(place(t.x, .16, t.z, t.yaw + (R() < .5 ? 0 : Math.PI) + (R() - .5) * .4)); bikeI.tint(id, 'Paint_Tint', col.set(pick([0xc8202a, 0xe8e8e8, 0x1a1c20, 0x2a6ad0]))) }
-        else if (r < .555) { const t = at(s, sg, w / 2 + 3.4, d); if (clear(t.x, t.z, 5)) { tentI.add(place(t.x, .16, t.z, t.yaw)); tentGlow.push([t.x, t.z]) } }
+        const sg = R() < .5 ? 1 : -1, r = R(), ok = !atMetro(s, sg, d);
+        if (r < .14) { const t = at(s, sg, w / 2 + 4.6, d); const m = place(t.x, .16, t.z, R() * 6), id = ok ? tableI.add(m) : -1; if (ok) solid(0, 0, .92); tableI.tint(id, 'Table_Tint', col.set(pick([0x2f7a3e, 0x2f7a3e, 0xe8e8e8, 0x2a5aa8]))) }
+        else if (r < .3) { const t = at(s, sg, w / 2 + 5.6, d); const m = place(t.x, .16, t.z, t.yaw + Math.PI / 2), id = ok ? plantI.add(m) : -1; if (ok) solid(.84, .3); plantI.tint(id, 'Leaf_Tint', col.setHSL(.28 + R() * .06, .35, .16 + R() * .06)) }
+        else if (r < .42) { const t = at(s, sg, w / 2 + 5.2, d); const m = place(t.x, .16, t.z, t.yaw + (R() - .5) * .6); if (ok) { aframeI.add(m); solid(.21, .31) } }
+        else if (r < .52) { const t = at(s, sg, w / 2 + 1.4, d); const m = place(t.x, .16, t.z, t.yaw + (R() < .5 ? 0 : Math.PI) + (R() - .5) * .4), id = ok ? bikeI.add(m) : -1; if (ok) solid(.31, .89); bikeI.tint(id, 'Paint_Tint', col.set(pick([0xc8202a, 0xe8e8e8, 0x1a1c20, 0x2a6ad0]))) }
+        else if (r < .555) { const t = at(s, sg, w / 2 + 3.4, d); if (ok && clear(t.x, t.z, 5)) { tentI.add(place(t.x, .16, t.z, t.yaw)); solid(1.4, 2.36); tentGlow.push([t.x, t.z]) } }
       }
     } else if (s.e.type === 'alley') {
       const sd = R() < .5 ? 1 : -1; let last = null;
       for (let d = ra + 4; d < L - rb - 2; d += 21) {
-        const t = at(s, sd, w / 2 + .5, d); if (!clear(t.x, t.z, 5)) continue; poleI.add(place(t.x, 0, t.z, t.yaw));
+        const t = at(s, sd, w / 2 + .5, d); if (!clear(t.x, t.z, 5)) continue; poleI.add(place(t.x, 0, t.z, t.yaw)); solid(0, 0, .22);
         const lp = s.P(d, sd * (w / 2 + .5 - 1.3)); pools.push([lp[0], lp[1], .8]);
         const top = [t.x, 9.7, t.z];
         if (last) for (const dy of [0, -.8, -1.5]) wires.push([[last[0], last[1] + dy, last[2]], [top[0], top[1] + dy, top[2]]]);
         if (R() < .6) { const b = s.P(d + (R() - .5) * 8, -sd * 6.1); wires.push([top, [b[0], 5 + R() * 4, b[1]]]) }   // drop line to a building
         last = top;
-        if (R() < .5) { const tb = at(s, sd, w / 2 + 1.2, d + 1); trashI.add(place(tb.x, 0, tb.z, R() * 6)) }
+        if (R() < .5) { const tb = at(s, sd, w / 2 + 1.2, d + 1); trashI.add(place(tb.x, 0, tb.z, R() * 6)); solid(.5, .6) }
       }
       for (let d = ra + 3; d < L - rb - 5; d += 6.2) if (R() < .32) {
         const side = R() < .5 ? 1 : -1, t = at(s, side, w / 2 + 1.35, d), flip = R() < .5 ? 0 : Math.PI, m = place(t.x, 0, t.z, Math.atan2(s.dx, s.dz) + flip);
+        solid(1.05, 2.5);
         if (R() < .12) { parked.scoot.add(m); continue }
         const kr = R(), kind = kr < .16 ? 'suv' : kr < .28 ? 'van' : kr < .42 ? 'compact' : kr < .52 ? 'truck' : 'sedan'; parkedCars.push({ kind, m: m.clone(), x: m.elements[12], z: m.elements[14], c: new THREE.Color(pick(CAR_COL)) });
       }
-      if (R() < .22) { const t = at(s, 1, w / 2 + 1.6, ra + 3 + R() * (len - 6)); if (clear(t.x, t.z, 5)) { tentI.add(place(t.x, 0, t.z, t.yaw)); tentGlow.push([t.x, t.z]) } }
-      if (R() < .4) { const t = at(s, -1, w / 2 + 3.3, ra + R() * len); const id = vendI.add(place(t.x, 0, t.z, t.yaw)); vendI.tint(id, 'VendBody_Tint', col.set(pick([0xc8202a, 0x1f5fd0, 0xe8e8e8]))) }
+      if (R() < .22) { const t = at(s, 1, w / 2 + 1.6, ra + 3 + R() * (len - 6)); if (clear(t.x, t.z, 5)) { tentI.add(place(t.x, 0, t.z, t.yaw)); solid(1.4, 2.36); tentGlow.push([t.x, t.z]) } }
+      if (R() < .4) { const t = at(s, -1, w / 2 + 3.3, ra + R() * len); const id = vendI.add(place(t.x, 0, t.z, t.yaw)); solid(.42, .47); vendI.tint(id, 'VendBody_Tint', col.set(pick([0xc8202a, 0x1f5fd0, 0xe8e8e8]))) }
     } else {   // highway lights in the median-less style: lamps on both sides
       for (let d = ra + 10, k = 0; d < L - rb - 6; d += 30, k++) { const sd = k % 2 ? 1 : -1, t = at(s, sd, w / 2 + 1, d); lampI.add(place(t.x, .16, t.z, t.yaw)); const lp = s.P(d, sd * (w / 2 + 1 - 1.95)); pools.push([lp[0], lp[1], 1.2]) }
     }
@@ -789,26 +795,26 @@ export function createCity(kitRoot) {
         const d = dirSign > 0 ? L - rb - 5 : ra + 5, side = dirSign;   // stand on the right of travel toward `node`
         const p = s.P(d, side * (w / 2 + .7)), yaw = Math.atan2(s.dx * dirSign, s.dz * dirSign);
         if (!clear(p[0], p[1], 9)) continue;
-        const id = sigI.add(place(p[0], .16, p[1], yaw));
+        const id = sigI.add(place(p[0], .16, p[1], yaw)); solid(0, 0, .3);
         signals.push({ id, node: node.id, axis: Math.abs(s.dx) > Math.abs(s.dz) ? 0 : 1 });
       }
       for (let k = 0; k < len / 25; k++) { const p = s.P(ra + R() * len, (R() - .5) * w * .7); holeI.add(place(p[0], .03, p[1])) }
     }
   }
   for (const n of nodes) {
-    if (n.tun) for (let k = 0; k < 8; k++) { const a = k / 8 * 6.283; coneI.add(place(n.x + Math.cos(a) * 9, .04, n.y + Math.sin(a) * 9)) }
-    if (n.tun) for (let k = 0; k < 4; k++) { const a = k / 4 * 6.283 + .4; barI.add(place(n.x + Math.cos(a) * 11, .04, n.y + Math.sin(a) * 11, -a)) }
+    if (n.tun) for (let k = 0; k < 8; k++) { const a = k / 8 * 6.283; coneI.add(place(n.x + Math.cos(a) * 9, .04, n.y + Math.sin(a) * 9)); solid(0, 0, .21) }
+    if (n.tun) for (let k = 0; k < 4; k++) { const a = k / 4 * 6.283 + .4; barI.add(place(n.x + Math.cos(a) * 11, .04, n.y + Math.sin(a) * 11, -a)); solid(1, .3) }
   }
   // the city's own camera masts: each camera is visible from the others
   for (const n of nodes) if (n.cam) {
     const b = camBasis(n), [px, pz] = n.camPos;   // mast stands just behind and outside its own lens
-    cctvI.add(place(px + b.r[0] * .3 - b.f[0] * 1.6, .16, pz + b.r[1] * .3 - b.f[1] * 1.6, Math.atan2(b.f[0], b.f[1])));
+    cctvI.add(place(px + b.r[0] * .3 - b.f[0] * 1.6, .16, pz + b.r[1] * .3 - b.f[1] * 1.6, Math.atan2(b.f[0], b.f[1]))); solid(.2, .25);
   }
   const shutters = [];
   // Seoul metro entrances on the sidewalk next to each station junction
-  for (const n of nodes) if (n.st) {
-    const s = segs.find(q => (q.A === n || q.Bn === n) && q.e.type === 'road'); if (!s) continue;
-    const d = s.A === n ? s.ra + 11 : s.L - s.rb - 11, t = at(s, 1, s.w / 2 + 3.4, d); metroI.add(place(t.x, .16, t.z, t.yaw));
+  for (const { n, s, d } of metroSpots) {
+    const t = at(s, 1, s.w / 2 + 3.4, d); metroI.add(place(t.x, .16, t.z, t.yaw)); solid(1.7, 3.3);   // the sign pole on the kerb side
+    { const c = Math.cos(t.yaw), n2 = Math.sin(t.yaw); paths.add(t.x + c * 1.9 + n2 * 2.9, t.z - n2 * 1.9 + c * 2.9, t.yaw, .07, .45) }
     const sh = clone(kit('MetroShutter')); sh.position.set(t.x, .16, t.z); sh.rotation.y = t.yaw; sh.visible = false; scene.add(sh); shutters.push({ node: n.id, g: sh, k: 0 });
     pools.push([t.x, t.z, .7]);
   }
@@ -975,6 +981,12 @@ export function createCity(kitRoot) {
     const A = nodes[from], Bn = nodes[to], L = e.len, dx = (Bn.x - A.x) / L, dz = (Bn.y - A.y) / L;
     return { x: A.x + (Bn.x - A.x) * t, z: A.y + (Bn.y - A.y) * t, dx, dz, rx: -dz, rz: dx, yaw: Math.atan2(dx, dz) };
   }
+  // same, for somebody on foot: `lat` to the right of the way he is going, bent around whatever stands there
+  function footFrame(e, from, to, t, lat) {
+    const f = edgeFrame(e, from, to, t), fwd = from === e.a, sg = (lat < 0 ? -1 : 1) * (fwd ? 1 : -1), alley = e.type === 'alley', side = alley ? 1 : sg;
+    const w = paths.walk(e, side, alley ? sg * Math.abs(lat) : Math.abs(lat), (fwd ? t : 1 - t) * e.len), k = side * (fwd ? 1 : -1);
+    f.lat = w.off * k; f.yaw += Math.atan(-w.slope * side); return f;
+  }
   const limb = (I, swing, x, y) => { tmp.makeTranslation(x, y, 0); m4.copy(base).multiply(tmp); tmp.makeRotationX(swing); m4.multiply(tmp); return I.add(m4) };
   const joint = (I, up, x, y, d, bend) => { tmp.makeRotationX(up).setPosition(x, y, 0); m4.copy(base).multiply(tmp); tmp.makeRotationX(bend).setPosition(0, d, 0); m4.multiply(tmp); return I.add(m4) };   // lower half of a limb
   const glowAt = (M, k, x, z, yaw, sx, sz, fwd) => { O3.position.set(x + Math.sin(yaw) * fwd, .07, z + Math.cos(yaw) * fwd); O3.rotation.set(0, yaw, 0); O3.scale.set(sx, 1, sz); O3.updateMatrix(); M.setMatrixAt(k, O3.matrix) };
@@ -1005,7 +1017,7 @@ export function createCity(kitRoot) {
       } else {
         if (pedPos.length >= MAXP) continue;
         const off = n.e.type === 'alley' ? n.side * .3 : (n.side > 0 ? 1 : -1) * (ROAD_W[n.e.type] / 2 + 2.6 + Math.abs(n.side) / 4.5 * 2.6);
-        const S = glide(i, f.x + f.rx * off, f.z + f.rz * off, f.yaw, n.spd * 1.8 + 2, dt), x = S.x, z = S.z;
+        const F = footFrame(n.e, n.from, n.to, Math.min(1, n.t), off), S = glide(i, F.x + F.rx * F.lat, F.z + F.rz * F.lat, F.yaw, n.spd * 1.8 + 2, dt); paths.slide(S); const x = S.x, z = S.z;
         if (!seen(x, z, 260) || onStage(x, z)) continue;
         const hi = ppl.hi.head.n < NP && near(x, z) < NEAR_PED * NEAR_PED, B = hi ? ppl.hi : ppl.lo, s = L.scale, walking = G.now >= n.wait;
         const run = n.spd > 5.2, A = walking ? .34 + n.spd * .06 : 0, g = gait(time * stepRate(n.spd, A || 1, run ? 11 : 8.5) + L.phase, A, run), text = hi && !L.umb && (walking ? L.texting : L.phone);
@@ -1065,9 +1077,9 @@ export function createCity(kitRoot) {
     const v = G.v, mv = v.mv, under = G.underground();
     suspect.visible = !under; officers.hide();
     if (suspect.visible) {
-      const f = mv.e ? edgeFrame(mv.e, mv.from, mv.to, 0) : null; if (f) suspect.userData.yaw = f.yaw;
       const car = G.P.mode === 'car', type = mv.e ? mv.e.type : 'alley';
-      const lat = !f ? 0 : car ? 2.5 : v.mounted ? (type === 'alley' ? .8 : ROAD_W[type] / 2 - 1) : type === 'alley' ? .6 : ROAD_W[type] / 2 + 3.4;
+      const f = !mv.e ? null : car || v.mounted ? edgeFrame(mv.e, mv.from, mv.to, 0) : footFrame(mv.e, mv.from, mv.to, Math.min(1, mv.t), type === 'alley' ? .6 : ROAD_W[type] / 2 + 3.4); if (f) suspect.userData.yaw = f.yaw;
+      const lat = !f ? 0 : car ? 2.5 : v.mounted ? (type === 'alley' ? .8 : ROAD_W[type] / 2 - 1) : f.lat;
       suspect.position.set(mv.x + (f ? f.rx * lat : 0), car || type === 'alley' || v.mounted ? .03 : .16, mv.y + (f ? f.rz * lat : 0)); suspect.rotation.y = suspect.userData.yaw || 0;
       for (const id in wear) for (const g of wear[id]) g.visible = id === G.P.id && !G.disguised();
       sPerson.position.set(0, 0, 0); sPerson.rotation.set(0, 0, 0); sPerson.visible = !car; sCar.visible = car; scooter.visible = !car && v.mounted;
@@ -1084,7 +1096,7 @@ export function createCity(kitRoot) {
     } else suspectPos = null;
     doubles.forEach((D, i) => {
       const d = G.doubles[i], g = D.g; D.pos = null; g.visible = !!d && !stage3 && seen(d.mv.x, d.mv.y, 260); if (!g.visible) return;
-      const mv = d.mv, f = mv.e ? edgeFrame(mv.e, mv.from, mv.to, 0) : null, type = mv.e ? mv.e.type : 'alley', lat = !f ? 0 : type === 'alley' ? .6 : ROAD_W[type] / 2 + 3.4; if (f) g.rotation.y = f.yaw;
+      const mv = d.mv, type = mv.e ? mv.e.type : 'alley', f = mv.e ? footFrame(mv.e, mv.from, mv.to, Math.min(1, mv.t), type === 'alley' ? .6 : ROAD_W[type] / 2 + 3.4) : null, lat = f ? f.lat : 0; if (f) g.rotation.y = f.yaw;
       g.position.set(mv.x + (f ? f.rx * lat : 0), type === 'alley' ? .03 : .16, mv.y + (f ? f.rz * lat : 0));
       D.skirt.visible = !d.exposed; for (const m of D.shirts) m.color.set(d.exposed ? 0x59616b : G.P.color).multiplyScalar(d.exposed ? 1 : 1.5);
       const mov = mv.e && G.now >= d.wait, o = gait(time * 10 + i * 2, mov ? .75 : 0, true); pose(D.limb2, mov ? o : null); if (mov) g.position.y -= o.drop;
@@ -1109,7 +1121,7 @@ export function createCity(kitRoot) {
     if (car) { sPerson.position.set(-1.9, 0, .6); }   // out of the car, on its left
     redCase.position.set(.42, -.14, 0);   // set down on the pavement
     sArms.forEach((a, k) => { a.rotation.set(-2.6, 0, k ? .42 : -.42); a.low.rotation.x = -.5 }); sLegs.forEach(l => { l.rotation.x = l.low.rotation.x = 0 }); sPerson.position.y = 0;
-    officers.forEach((o, k) => { o.visible = true; const back = 2.9 + k * .5, sd = (k ? 1.25 : -1.25) + (car ? 1.9 : 0); o.position.set(S.x - ax * back + rx * sd, S.y, S.z - az * back + rz * sd); const tx = S.x + (car ? rx * 1.9 : 0) - o.position.x, tz = S.z + (car ? rz * 1.9 : 0) - o.position.z; o.rotation.y = Math.atan2(tx, tz) });
+    officers.forEach((o, k) => { o.visible = true; const back = 2.9 + k * .5, sd = (k ? 1.25 : -1.25) + (car ? 1.9 : 0); const at = paths.open(S.x - ax * back + rx * sd, S.z - az * back + rz * sd); o.position.set(at[0], S.y, at[1]); const tx = S.x + (car ? rx * 1.9 : 0) - o.position.x, tz = S.z + (car ? rz * 1.9 : 0) - o.position.z; o.rotation.y = Math.atan2(tx, tz) });
     const c = cops[(G.result.by || 1) - 1], toRoad = off && !car ? off - 2.2 : 0;
     c.position.set(S.x - ax * 9 - rx * toRoad, .03, S.z - az * 9 - rz * toRoad); c.rotation.y = yaw + (road ? .55 : .12);
     cops.forEach(o => { if (o !== c && Math.hypot(o.position.x - S.x, o.position.z - S.z) < 13) o.position.y = -20 });
@@ -1160,5 +1172,5 @@ export function createCity(kitRoot) {
     const ok = cands.filter(c => c.d < Math.max(14, 520 / c.dist)).sort((a, b) => a.d - b.d);
     return ok[0] || null;
   }
-  return { scene, update, render, renderShot, track, setDetail, pick: pickAt, cam, actors: { ped: pedPos, car: carPos, suspect: () => suspectPos } };
+  return { scene, update, render, renderShot, track, setDetail, pick: pickAt, cam, paths, actors: { ped: pedPos, car: carPos, suspect: () => suspectPos } };
 }
