@@ -156,7 +156,7 @@ function overlay(g, G, s, L) {
 export function createLaptop(onAction, eye = {}) {   // eye.track(node): where he sits in a feed, eye.hints(): assistant on or off
   const cv = document.createElement('canvas'); cv.width = SW; cv.height = SH;
   const g = cv.getContext('2d');
-  const st = { app: 'map', px: -1, py: -1, hits: [], views: [], feeds: [], main: null, dash: null, dash0: null, seenLog: 0, flash: null, lastOpened: null, G: null, floats: [], prev: null, ghostE: 100, ghostT: 0, pre: null, preNext: null, lock: null, shot: null, routes: null, routeT: -1, adv: null, advT: -1 };
+  const st = { app: 'map', px: -1, py: -1, hits: [], views: [], feeds: [], main: null, dash: null, dash0: null, auto: null, seenLog: 0, flash: null, lastOpened: null, G: null, floats: [], prev: null, ghostE: 100, ghostT: 0, pre: null, preNext: null, lock: null, shot: null, routes: null, routeT: -1, adv: null, advT: -1 };
   const clockS = () => performance.now() / 1000;
 
   /* --- primitives --- */
@@ -298,6 +298,15 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
     if (st.app === 'cctv' && st.dash) { const n = G.police[(G.police.indexOf(st.dash) + 1) % G.police.length]; return openDash(n === st.dash0 ? null : n) }
     openDash(st.dash0 = G.chase ? G.chase.p : G.sent || G.police[0]);
   }
+  // a pursuit puts the chasing patrol's dashcam on the main screen, once: whatever the player opens after that stays.
+  // When it is over the view from before comes back. It never leaves the app the player is in.
+  function followChase(G) {
+    const a = st.auto; if ((a && a.chase) === G.chase) return;
+    if (a && !G.chase && st.dash === a.chase.p && (a.back || G.feeds.length)) st.dash = a.back;
+    st.auto = null; if (!G.chase) return;
+    const p = G.chase.p; st.auto = { chase: G.chase, back: a ? a.back : st.dash, t: st.dash === p ? -9 : clockS() }; st.dash = st.dash0 = p;
+  }
+  const switched = () => st.auto ? clockS() - st.auto.t : 9;   // seconds since the picture changed by itself
   function setApp(k) { st.app = k; onAction({ type: 'app', key: k }) }
 
   /* --- apps --- */
@@ -413,8 +422,11 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
     wrapText('Every hack raises TRACE, and so does each extra open feed. At 100 all feeds are cut and he is warned. Sensors and patrols make no trace.', AX + 14, y, lw - 28, 19, AY + AH - 8);
     // main feed + thumbnails
     const fx = AX + lw + 14, fw = AW - lw - 14, fh = Math.round(fw * 9 / 16), tw = Math.floor((fw - 24) / 3), th = Math.round(tw * 9 / 16);
-    if (main) { feedChrome(G, main, fx, AY, fw, fh, true); st.hits.push({ x: fx, y: AY, w: fw, h: fh, act: (px, py) => onAction({ type: 'feedClick', feed: main, fx: (px - fx) / fw, fy: (py - AY) / fh }) }) }
+    if (main) { feedChrome(G, main, fx, AY, fw, fh, true); st.hits.push({ x: fx, y: AY, w: fw, h: fh, act: (px, py) => switched() > .7 && onAction({ type: 'feedClick', feed: main, fx: (px - fx) / fw, fy: (py - AY) / fh }) }) }
     else { panel(fx, AY, fw, fh); g.fillStyle = ink(.05); for (let k = 0; k < 300; k++) g.fillRect(fx + Math.random() * fw, AY + Math.random() * fh, 2, 2); g.fillStyle = UI.dim; g.font = disp(30); g.textAlign = 'center'; g.fillText('NO SIGNAL', fx + fw / 2, AY + fh / 2 - 6); g.font = mono(16); g.fillText('Select a camera on the network map', fx + fw / 2, AY + fh / 2 + 24) }
+    if (st.dash && st.auto && st.auto.chase.p === st.dash && switched() < 3) {   // say why the picture changed
+      const t = 'P' + st.dash.id + ' IS ON HIM · DASHCAM', u = switched(); g.globalAlpha = Math.min(1, (3 - u) * 2); g.font = strong(24); const w = g.measureText(t).width + 36; g.fillStyle = UI.ink; g.fillRect(fx + fw / 2 - w / 2, AY + 48, w, 42); g.fillStyle = UI.bg; g.textAlign = 'center'; g.fillText(t, fx + fw / 2, AY + 77); g.globalAlpha = 1;
+    }
     if (main && hov(fx, AY, fw, fh)) { g.strokeStyle = UI.ink; g.lineWidth = 2; const cx = st.px, cy = st.py; g.beginPath(); g.arc(cx, cy, 18, 0, 7); g.moveTo(cx - 28, cy); g.lineTo(cx - 10, cy); g.moveTo(cx + 10, cy); g.lineTo(cx + 28, cy); g.moveTo(cx, cy - 28); g.lineTo(cx, cy - 10); g.moveTo(cx, cy + 10); g.lineTo(cx, cy + 28); g.stroke() }
     for (let i = 0; i < 3; i++) {
       const x = fx + i * (tw + 12), y2 = AY + fh + 12, f = others[i];
@@ -535,7 +547,7 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
     st.G = G; st.hits = []; st.views = []; st.feeds = []; st.zoom = null;
     g.globalAlpha = 1; g.fillStyle = UI.bg; g.fillRect(0, 0, SW, SH);
     if (st.shot && G) { shotFrame(G); return cv }
-    st.pre = st.preNext; st.preNext = null; st.tip = null;
+    followChase(G || { chase: null, feeds: [] }); st.pre = st.preNext; st.preNext = null; st.tip = null;
     if (G) { if (G.now - st.routeT > .3 || st.routeT > G.now) { st.routeT = G.now; st.routes = {}; for (const p of G.police) { const t = G.patrolTarget(p); if (t != null) st.routes[p.id] = G.route(p, t) } } guideBar(G) }
     topBar(G); dock(G);
     if (!G) { g.fillStyle = UI.dim; g.font = mono(24); g.textAlign = 'center'; g.fillText('AWAITING OPERATION...', SW / 2 + 50, SH / 2); return cv }
@@ -587,6 +599,6 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
     feedRects: () => st.feeds, get zoom() { return st.zoom },
     flash: (node, ok, t, fx, fy, kind) => { st.flash = { node, ok, t, fx, fy, kind }; if (ok) st.lock = { node, t } },
     startShot: node => { st.shot = { node, t: clockS() } }, endShot: () => { st.shot = null }, get shot() { return st.shot && { node: st.shot.node, u: clockS() - st.shot.t } },
-    reset: () => { st.app = 'cctv'; st.main = st.dash = null; st.seenLog = 0; st.lastOpened = null; st.shot = st.lock = st.flash = st.adv = st.prev = null; st.routeT = st.advT = -1; st.floats = []; st.ghostE = 100; st.ghostT = 0 }
+    reset: () => { st.app = 'cctv'; st.main = st.dash = st.auto = null; st.seenLog = 0; st.lastOpened = null; st.shot = st.lock = st.flash = st.adv = st.prev = null; st.routeT = st.advT = -1; st.floats = []; st.ghostE = 100; st.ghostT = 0 }
   };
 }
