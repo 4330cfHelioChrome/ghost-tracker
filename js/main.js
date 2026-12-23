@@ -47,7 +47,7 @@ const radioLight = new THREE.PointLight(0xff3355, 0, .6, 2); scene.add(radioLigh
 
 /* ---------- canvases → textures ---------- */
 let hintsOn = true; try { hintsOn = localStorage.getItem('gt3d-hints') !== '0' } catch (e) {}
-const laptop = createLaptop(onLaptopAction, { track: id => city && city.track(nodes[id]), hints: () => hintsOn }), caseFile = createCaseFile(), lcd = createRadioLCD();
+const laptop = createLaptop(onLaptopAction, { track: id => city && city.track(G.cam(id)), hints: () => hintsOn }), caseFile = createCaseFile(), lcd = createRadioLCD();
 const tex = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t };
 const laptopTex = tex(laptop.canvas), fileTex = tex(caseFile.canvas), lcdTex = tex(lcd.canvas);
 
@@ -273,13 +273,14 @@ function onLaptopAction(a) {
   switch (a.type) {
     case 'app': audio.play('app'); break;
     case 'hint': toast(a.msg); break;
+    case 'dash': audio.play('feed'); break;
     case 'dispatch': G.useTool('dispatch', a.node); setRadio(false); break;
     case 'cam': ok(G.useTool('cctv', a.node), 'hack'); break;
     case 'traffic': ok(G.useTool('traffic', a.node), 'lights'); break;
     case 'lock': ok(G.useTool('lock', a.node), 'shutter'); break;
     case 'counter': ok(G.useTool('counter', a.node), { net: 'drone', lock: 'lockall', spike: 'spike' }[G.P.counter.key] || 'scan'); break;
     case 'feedClick': {
-      const hit = city && city.pick(nodes[a.feed.node], a.fx, a.fy);
+      const hit = city && city.pick(G.cam(a.feed.node), a.fx, a.fy);
       if (!hit) { toast('NOBODY THERE'); audio.play('ui'); break }
       G.tag(a.feed, hit); laptop.flash(a.feed.node, hit.kind === 'v', G.now, a.fx, a.fy, hit.kind); break;
     }
@@ -324,6 +325,7 @@ addEventListener('keydown', ev => {
   if (!G.running) return;
   const k = ev.key.toLowerCase();
   if (k >= '1' && k <= '6') { laptop.setApp(APPS[+k - 1].key); if (mode !== 'laptop') setView('laptop') }
+  else if (k === 'v') { laptop.dash(G); if (mode !== 'laptop') setView('laptop') }
   else if (k === 'r') act('radio'); else if (k === 'c') act('coffee'); else if (k === 'f') act('file');
   else if (k === ' ' || k === 'l') { ev.preventDefault(); setView(mode === 'laptop' ? 'room' : 'laptop') }
   else if (k === 'escape') { if (G.radioArmed) setRadio(false); else setView('room') }
@@ -413,15 +415,15 @@ function loop() {
     const rects = G ? laptop.feedRects() : [];
     const shot = laptop.shot;
     if (shot && city) { const v = G.v.mv; city.update(G, t, [{ camPos: [v.x, v.y] }]); city.renderShot(renderer, feedRT[0], Math.min(1, shot.u / 5)) }
-    else if (rects.length && city) city.update(G, t, rects.map(r => nodes[r.node]));
+    else if (rects.length && city) city.update(G, t, rects.map(r => G.cam(r.node)));
     for (let i = 0; i < 4; i++) {
       const r = rects[i], u = screenMat.uniforms['r' + i].value;
       if (!r) { u.set(-1, -1, -1, -1); continue }
       u.set(r.rect[0] / SW, r.rect[1] / SH, (r.rect[0] + r.rect[2]) / SW, (r.rect[1] + r.rect[3]) / SH);
-      if (!shot && (i === 0 ? frame % Q.mainEvery === 0 : frame % 3 === i - 1)) city.render(renderer, nodes[r.node], feedRT[i]);
+      if (!shot && (i === 0 ? frame % Q.mainEvery === 0 : frame % 3 === i - 1)) city.render(renderer, G.cam(r.node), feedRT[i]);
     }
     const z = laptop.zoom, uz = screenMat.uniforms.rz.value;
-    if (z && !shot && city) { uz.set(z.rect[0] / SW, z.rect[1] / SH, (z.rect[0] + z.rect[2]) / SW, (z.rect[1] + z.rect[3]) / SH); if (frame % (Q.mainEvery + 1) === 0) city.render(renderer, nodes[z.node], zoomRT, z) } else uz.set(-1, -1, -1, -1);
+    if (z && !shot && city) { uz.set(z.rect[0] / SW, z.rect[1] / SH, (z.rect[0] + z.rect[2]) / SW, (z.rect[1] + z.rect[3]) / SH); if (frame % (Q.mainEvery + 1) === 0) city.render(renderer, G.cam(z.node), zoomRT, z) } else uz.set(-1, -1, -1, -1);
     glitch = Math.max(0, glitch - dt * 1.5); screenMat.uniforms.time.value = t; screenMat.uniforms.glitch.value = glitch;
   }
   if (O.RadioLCD && frame % 4 === 0) { lcd.draw(G && G.radioArmed, radioMsg.who, radioMsg.msg, t); lcdTex.needsUpdate = true }
@@ -433,7 +435,7 @@ function loop() {
   if (G && G.chase && G.running) { screenGlow.color.setHex(Math.sin(t * 9) > 0 ? 0xffffff : 0x55534f); screenGlow.intensity = mode === 'laptop' ? .8 : 1.7 }
   else { screenGlow.color.setHex(0xe8e6e0); screenGlow.intensity = .7 + Math.sin(t * 13) * .05 }
   drawMarks(); drawCoach();
-  { const f = G && laptop.app === 'cctv' && laptop.feedRects()[0], n = f && nodes[f.node]; audio.update(dt, { G, mode, app: laptop.app, feed: n && n.camPos ? n : null, basis: n && camBasis(n), cars: city ? city.actors.car : [], shot: !!laptop.shot, over: !$('end').classList.contains('hide') }) }
+  { const f = G && laptop.app === 'cctv' && laptop.feedRects()[0], n = f && G.cam(f.node); audio.update(dt, { G, mode, app: laptop.app, feed: n && n.camPos ? n : null, basis: n && camBasis(n), cars: city ? city.actors.car : [], shot: !!laptop.shot, over: !$('end').classList.contains('hide') }) }
   if (G) $('clock').textContent = fmtTime(G.now);
   composer.render();
   if (perf.on) { perf.calls = renderer.info.render.calls; perf.tris = renderer.info.render.triangles; renderer.info.reset() }
