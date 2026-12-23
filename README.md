@@ -12,6 +12,7 @@ New here? Click **TRAINING** on the first screen (outlined until you finish it o
 2. Click the **laptop** (or press Space) to lean in. The laptop runs GHOST_OS. Each tool is its own app, opened from the left dock or with keys **1-6**:
    - **City Map (1)**: full-screen city map with police, cameras, stations, tips and your last fix. It never shows the suspect.
    - **CCTV (2)**: camera network minimap on the left. Click a camera to hack it. The live 3D feed fills the main view, with up to 3 more feeds as thumbnails (click one to swap it in).
+   - **Patrol dashcams (V)**: the P1-P3 buttons in the CCTV app, or a click on a patrol in the City Map, put that car's dashcam on the main screen. **V** steps through them, starting with the patrol that is chasing him. They cost nothing, raise no TRACE and keep working while CCTV is locked, but only show what the car is facing. You can tag him on them like on any feed; a wrong tag still costs 8 bandwidth and 10 TRACE.
    - **Tagging**: find the person (or car) wearing the color from the case file and click them on the main feed. The **TARGET** swatch under the feed list shows the color and outfit to look for. Patrols then chase that fix. A wrong tag costs 8 bandwidth.
    - **Traffic (3)**: traffic map with live car density and signal heads. Click a junction to freeze its lights.
    - **Metro (4)**: schematic of subway lines A and B with live trains. Click a station to lock it.
@@ -45,6 +46,7 @@ Hacking cameras is noisy. The **TRACE** meter in the top bar goes up by 22 for e
 So narrow the area first with the tools that make no trace:
 - **Traffic (3)**: lights forced red also work as sensors. If he crosses (on foot) or runs the red (by car) inside the zone, you get a fix.
 - **Metro (4)**: a closed station's staff report him if he comes near or turns back on the platform.
+- **Patrol dashcams (V)**: look down the street through a patrol car's windscreen. Send a patrol first, then watch from it.
 - **Walkie-talkie**: patrols spot him within 40 m (ROOKIE), 34 m (OPERATOR) or 28 m (GHOST); send them where you expect him.
 - **Citizen tips** arrive when the trail is cold.
 - **Phone taps** arrive about once a minute when the trail is cold. HQ overhears the district he is heading for (long-dashed ring on the map, 40 s). He may change plans, so it is a lead, not a fix: send a patrol ahead to wait there.
@@ -81,7 +83,7 @@ A catch is graded **S/A/B/C/D** against the suspect's par time (x1.15 on OPERATO
 
 **Baek Doyun's doubles** wander the blocks around him. Point at a white coat to zoom in (6x on his case) and look for the red case. Tagging a double counts as a wrong tag; he takes the coat off, and a new one turns up out of sight 25-40 s later. A patrol that passes a double stops for 5 s to check him, and about a third of the citizen tips point at a double. Gait Scan puts a light over the real one for 10 s.
 
-Other controls: **1-6** open a laptop app, **Esc** / right-click to lean back or cancel, **H** to turn hints on or off, **M** to mute, **P** to pause.
+Other controls: **1-6** open a laptop app, **V** patrol dashcams, **Esc** / right-click to lean back or cancel, **H** to turn hints on or off, **M** to mute, **P** to pause.
 
 ## Sound
 
@@ -124,7 +126,7 @@ assets/room.glb            glTF export of the bundle
 assets/room.json           the same GLB as base64 inside JSON (what the web page loads)
 assets/street_bundle.blend / street.glb / street.json   the street kit, same three formats
 assets/favicon.svg         favicon (ghost with a CCTV lens eye); favicon-32.png and apple-touch-icon.png are PNG copies
-scripts/check.mjs          headless smoke test: runs every suspect/difficulty with all tools, plays the training case at three speeds, checks the music score and effect names, validates room.json and street.json
+scripts/check.mjs          headless smoke test: runs every suspect/difficulty with all tools, checks the dashcams, plays the training case at three speeds, checks the music score and effect names, validates room.json and street.json
 .github/workflows/pages.yml  CI: syntax + smoke test, then deploys to GitHub Pages
 ```
 
@@ -179,6 +181,7 @@ Interactive objects are found by name in `js/main.js` (`GRP_Laptop`, `GRP_Mug`, 
 
 ## Changelog
 
+- **Patrol dashcams.** See through the windscreen of P1, P2 and P3 (V, or the buttons in the CCTV app) and tag him from there. They are free and stay on while CCTV is locked. Patrol cars now steer round corners, and a parked one faces a street.
 - **Lights for people.** Every zebra crossing has a new pedestrian light on both kerbs: red man, green man, and a green bar that runs down with the walk time. The green man flashes for the last 4 seconds. They follow the same cycle people obey.
 - **Cars and people share the street.** Junctions now run a 32 s signal cycle with a walk phase. Cars stop at the line, keep their distance and give way when turning; people wait at the kerb and use the zebra. Patrols do not stop for lights: they take the centre line, and people get out of their way (`js/traffic.js`).
 - **People give way to each other.** Passers-by step aside before they meet instead of walking through one another, the suspect or his doubles, and stay clear of street furniture while they do (`js/crowd.js`).
