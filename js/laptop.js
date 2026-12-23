@@ -156,7 +156,7 @@ function overlay(g, G, s, L) {
 export function createLaptop(onAction, eye = {}) {   // eye.track(node): where he sits in a feed, eye.hints(): assistant on or off
   const cv = document.createElement('canvas'); cv.width = SW; cv.height = SH;
   const g = cv.getContext('2d');
-  const st = { app: 'map', px: -1, py: -1, hits: [], views: [], feeds: [], main: null, dash: null, seenLog: 0, flash: null, lastOpened: null, G: null, floats: [], prev: null, ghostE: 100, ghostT: 0, pre: null, preNext: null, lock: null, shot: null, routes: null, routeT: -1, adv: null, advT: -1 };
+  const st = { app: 'map', px: -1, py: -1, hits: [], views: [], feeds: [], main: null, dash: null, dash0: null, seenLog: 0, flash: null, lastOpened: null, G: null, floats: [], prev: null, ghostE: 100, ghostT: 0, pre: null, preNext: null, lock: null, shot: null, routes: null, routeT: -1, adv: null, advT: -1 };
   const clockS = () => performance.now() / 1000;
 
   /* --- primitives --- */
@@ -292,11 +292,11 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
       st.hits.push({ x: 0, y, w: 100, h: 120, act: () => setApp(a.key) });
     });
   }
-  // patrol dashcam on the main screen; without a patrol: the next one, starting with whoever is chasing, then back to the cameras
+  // patrol dashcam on the main screen. V goes round all of them, starting with whoever is chasing or was sent out last, then back to the cameras
   function openDash(p) { st.dash = p || null; st.app = 'cctv'; onAction({ type: p ? 'dash' : 'app', key: 'cctv' }) }
   function nextDash(G) {
-    if (st.app === 'cctv' && st.dash) return openDash(G.police[G.police.indexOf(st.dash) + 1]);
-    openDash(G.chase ? G.chase.p : G.police[0]);
+    if (st.app === 'cctv' && st.dash) { const n = G.police[(G.police.indexOf(st.dash) + 1) % G.police.length]; return openDash(n === st.dash0 ? null : n) }
+    openDash(st.dash0 = G.chase ? G.chase.p : G.sent || G.police[0]);
   }
   function setApp(k) { st.app = k; onAction({ type: 'app', key: k }) }
 
@@ -310,7 +310,7 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
     g.fillStyle = UI.dim; g.font = mono(13, 700); g.textAlign = 'left'; g.fillText('PATROL UNITS', cx + 14, cy + 22);
     G.police.forEach((p, i) => {
       const yy = cy + 52 + i * 44; if (hov(cx + 1, yy - 24, 312, 43)) { g.fillStyle = ink(.1); g.fillRect(cx + 1, yy - 24, 312, 43); st.tip = 'OPEN P' + p.id + ' DASHCAM · FREE' }
-      st.hits.push({ x: cx, y: yy - 24, w: 314, h: 43, act: () => openDash(p) }); g.fillStyle = UI.ink; g.font = strong(22); g.fillText('P' + p.id, cx + 14, yy);
+      st.hits.push({ x: cx, y: yy - 24, w: 314, h: 43, act: () => openDash(st.dash0 = p) }); g.fillStyle = UI.ink; g.font = strong(22); g.fillText('P' + p.id, cx + 14, yy);
       g.fillStyle = UI.mid; g.font = mono(14);
       const where = district(p.mv.x, p.mv.y), task = duty(G, p);
       g.fillText(where, cx + 60, yy - 6); g.fillStyle = p.order != null ? UI.ink : UI.dim; g.fillText(task.slice(0, 28), cx + 60, yy + 12);
@@ -379,11 +379,11 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
     g.fillStyle = UI.dim; g.font = mono(14, 700); g.textAlign = 'left'; g.fillText('PATROL DASHCAMS', x + 4, y); g.textAlign = 'right'; g.font = mono(13); g.fillText('FREE · NO TRACE · KEY V', x + w - 2, y);
     const bw = (w - 16) / 3;
     G.police.forEach((p, i) => {
-      const bx = x + i * (bw + 8), by = y + 10, on = st.dash === p, h = hov(bx, by, bw, 46), hot = G.chase && G.chase.p === p, k = .5 + .5 * Math.sin(clockS() * 6);
-      g.fillStyle = on ? UI.ink : ink(h ? .1 : .02); g.fillRect(bx, by, bw, 46); g.strokeStyle = hot && !on ? ink(.35 + .65 * k) : UI.line; g.lineWidth = hot ? 2 : 1; g.strokeRect(bx + .5, by + .5, bw - 1, 45);
+      const bx = x + i * (bw + 8), by = y + 10, on = st.dash === p, h = hov(bx, by, bw, 46), hot = G.chase && G.chase.p === p, ask = !st.dash && G.coach && G.coach.step && G.coach.step.key === 'V' && p === (G.sent || G.police[0]), k = .5 + .5 * Math.sin(clockS() * 6);
+      g.fillStyle = on ? UI.ink : ink(h ? .1 : .02); g.fillRect(bx, by, bw, 46); g.strokeStyle = (hot || ask) && !on ? ink(.35 + .65 * k) : UI.line; g.lineWidth = hot || ask ? 2 : 1; g.strokeRect(bx + .5, by + .5, bw - 1, 45);
       g.textAlign = 'left'; g.fillStyle = on ? UI.bg : UI.ink; g.font = strong(18); g.fillText('P' + p.id, bx + 12, by + 20);
       g.fillStyle = on ? UI.bg : UI.dim; g.font = mono(12); g.fillText(hot ? 'ON HIM' : G.speed(p) ? 'DRIVING' : 'PARKED', bx + 12, by + 37);
-      st.hits.push({ x: bx, y: by, w: bw, h: 46, act: () => openDash(on ? null : p) });
+      st.hits.push({ x: bx, y: by, w: bw, h: 46, act: () => openDash(on ? null : st.dash0 = p) });
     });
   }
   function appCctv(G) {
@@ -583,7 +583,7 @@ export function createLaptop(onAction, eye = {}) {   // eye.track(node): where h
     }
   }
   return {
-    canvas: cv, draw, pointer, click, setApp, dash: nextDash, get app() { return st.app },
+    get dashOn() { return !!st.dash }, canvas: cv, draw, pointer, click, setApp, dash: nextDash, get app() { return st.app },
     feedRects: () => st.feeds, get zoom() { return st.zoom },
     flash: (node, ok, t, fx, fy, kind) => { st.flash = { node, ok, t, fx, fy, kind }; if (ok) st.lock = { node, t } },
     startShot: node => { st.shot = { node, t: clockS() } }, endShot: () => { st.shot = null }, get shot() { return st.shot && { node: st.shot.node, u: clockS() - st.shot.t } },
