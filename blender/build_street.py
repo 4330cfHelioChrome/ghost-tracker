@@ -57,6 +57,9 @@ M = {
     'sigR': mat('SigRed', (1, 0.1, 0.1), 0.3),
     'sigA': mat('SigAmber', (1, 0.65, 0.1), 0.3),
     'sigG': mat('SigGreen', (0.1, 1, 0.6), 0.3),
+    'sigPR': mat('SigPedRed', (1, 0.1, 0.1), 0.3),
+    'sigPG': mat('SigPedGreen', (0.1, 1, 0.6), 0.3),
+    'sigPT': mat('SigPedTime', (0.1, 1, 0.6), 0.3),
     'insul': mat('Insulator', (0.75, 0.75, 0.72), 0.4),
     'bark': mat('Bark', (0.12, 0.09, 0.07), 0.95),
     'leaf': mat('Leaf_Tint', WHITE, 0.9),
@@ -701,9 +704,21 @@ pr.bbox('Back', (1.56, .05, .62), (4.6, -.02, 5.62), M['pillar'], .02); pr.bbox(
 for k, key_ in enumerate(('sigR', 'sigA', 'sigG')):
     x_ = 4.18 + k * .42; pr.cyl('Lens' + key_, .135, .04, (x_, .19, 5.62), M[key_], seg=18, rot=(math.pi / 2, 0, 0))
     pr.rings('Hood', [[(x_ + math.cos(a_) * .16, y_, 5.62 + math.sin(a_) * .16) for a_ in [math.radians(-15 + g * 210 / 6) for g in range(7)]] + [(x_ + math.cos(a_) * .147, y_, 5.62 + math.sin(a_) * .147) for a_ in [math.radians(195 - g * 210 / 6) for g in range(7)]] for y_ in (.17, .4)], M['pillar'])
-pr.bbox('PedBox', (.32, .2, .62), (0, .2, 2.72), M['steel'], .04); pr.box('PedLens', (.22, .03, .22), (0, .31, 2.86), M['sigR']); pr.box('PedLensG', (.22, .03, .22), (0, .31, 2.58), M['sigG'])
 pr.bbox('Button', (.12, .09, .2), (0, .17, 1.15), M['tack'], .02); pr.box('Cabinet', (.36, .26, .6), (0, -.22, 1.5), M['steelL'])
 pr.bbox('NameSign', (1.5, .04, .34), (2.1, .06, 5.62), M['route'], .02)
+
+pr = Prop('PedSignal')         # stands at a zebra crossing, faces +X (across the road): red man, green man, bar that runs down
+pr.bbox('Base', (.3, .3, .1), (0, 0, .05), M['concrete'], .03); pr.cyl('Pole', .055, 3.2, (0, 0, 1.6), M['steelL'], seg=8)
+pr.bbox('Head', (.18, .5, 1.06), (.12, 0, 2.72), M['steel'], .04); pr.bbox('TimeBox', (.16, .2, 1.06), (.12, .36, 2.72), M['steel'], .03)
+for z_ in (2.97, 2.47): pr.box('Black', (.02, .42, .44), (.215, 0, z_), M['trim']); pr.box('Visor', (.2, .46, .02), (.31, 0, z_ + .235), M['trim'])
+pr.box('TimeBlack', (.02, .14, .96), (.205, .36, 2.72), M['trim'])
+def man(part, z, m, legs, arms):     # little figure on the lens, seen from +X
+    pr.cyl(part, .042, .02, (.232, 0, z + .145), m, seg=10, rot=(0, math.pi / 2, 0)); pr.box(part, (.02, .1, .15), (.232, 0, z + .02), m)
+    for y0, y1 in legs: pr.strut(part, (.232, y0, z - .04), (.232, y1, z - .18), .02, .042, m)
+    for y0, y1, z1 in arms: pr.strut(part, (.232, y0, z + .075), (.232, y1, z + z1), .02, .032, m)
+man('Red', 2.97, M['sigPR'], ((.026, .03), (-.026, -.03)), ((.062, .08, -.05), (-.062, -.08, -.05)))
+man('Green', 2.47, M['sigPG'], ((.02, .1), (-.02, -.09)), ((.05, .13, -.01), (-.05, -.13, 0)))
+pr.box('Time', (.02, .09, .88), (.222, .36, 2.72), M['sigPT'])
 
 pr = Prop('Tree')              # ginkgo-like street tree: forked trunk, layered irregular crowns
 pr.tubeline('Trunk', [(0, 0, 0), (.03, .02, 1.2), (-.03, .03, 2.4), (.02, 0, 3.6), (.05, .05, 4.8)], [.17, .13, .115, .08, .035], M['bark'], seg=6)
